@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { judgeLive, checkSync } from "@/adapters/pipeline/draft-sync";
+import { judgeLive, checkAllSync, checkSync } from "@/adapters/pipeline/draft-sync";
 import { setAltText, setFocalPoint } from "@/adapters/pipeline/edit-asset";
 import { finalizeUpload } from "@/adapters/pipeline/finalize-upload";
 import { archive, publish } from "@/adapters/pipeline/publish";
@@ -385,5 +385,136 @@ describe("judgeLive", () => {
     expect(judgeLive(d, { ...READY, name: "Lottie" }, [PHOTO], live)).toBe("ahead");
     await writeDraft(d, { ...READY, name: "Lottie" });
     expect(await checked(d, PID)).toBe("ahead");
+  });
+});
+
+describe("checkAllSync (T047)", () => {
+  const OUTAGE = new Error("store is down");
+
+  function cat(n: number): ProfileDocument {
+    return document({
+      id: `cat${"abcdefghijklmnop"[n]}${"qqqq"}`.padEnd(8, "q"),
+      age: "3 years",
+      sex: "female",
+      blocks: [hero(), bio("She purrs at the kettle.")],
+    });
+  }
+
+  /** Seeds `count` cats and publishes each; every cat shares the one photo record set. */
+  async function liveCats(d: Deps, count: number) {
+    const docs = Array.from({ length: count }, (_, n) => cat(n));
+    for (const doc of docs) {
+      await seed(d, doc);
+      await publish(d, { profileId: doc.id });
+    }
+    return docs;
+  }
+
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  it("judges and returns only live cats: no key for a draft or an archived cat", async () => {
+    const d = deps();
+    const [a, b, c, e] = await liveCats(d, 4);
+    await archive(d, { profileId: e!.id });
+    await seed(d, cat(10));
+    await writeDraft(d, { ...b!, name: "Lottie" });
+    const spies = spyOnWrites(d);
+    const result = await checkAllSync(d);
+    expect(result).toEqual({ [a!.id]: "in_sync", [b!.id]: "ahead", [c!.id]: "in_sync" });
+    expectNoWrites(spies);
+  });
+
+  it("never has more than 6 cats in flight, and does use all 6", async () => {
+    const d = deps();
+    const docs = await liveCats(d, 14);
+    const readDraft = d.profileStore.readDraft.bind(d.profileStore);
+    let inFlight = 0;
+    let peak = 0;
+    vi.spyOn(d.profileStore, "readDraft").mockImplementation(async (pid) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await pause();
+      inFlight -= 1;
+      return readDraft(pid);
+    });
+    const result = await checkAllSync(d);
+    expect(Object.keys(result)).toHaveLength(docs.length);
+    expect(peak).toBe(6);
+  });
+
+  it("a cat with a corrupt document is unknown while the others are answered", async () => {
+    const d = deps();
+    const [a, b, c] = await liveCats(d, 3);
+    await d.profileStore.writeDraft(
+      b!.id,
+      { ...b!, name: 42 },
+      { name: "x", line: "", thumbnail: null, updatedAt: b!.updatedAt },
+    );
+    expect(await checkAllSync(d)).toEqual({
+      [a!.id]: "in_sync",
+      [b!.id]: "unknown",
+      [c!.id]: "in_sync",
+    });
+  });
+
+  it("a store that throws for one cat rejects the whole call and starts no further cat", async () => {
+    const d = deps();
+    const docs = await liveCats(d, 14);
+    const readDraft = d.profileStore.readDraft.bind(d.profileStore);
+    const started: string[] = [];
+    vi.spyOn(d.profileStore, "readDraft").mockImplementation(async (pid) => {
+      started.push(pid);
+      if (pid === docs[0]!.id) throw OUTAGE;
+      await pause();
+      return readDraft(pid);
+    });
+    const spies = spyOnWrites(d);
+    await expect(checkAllSync(d)).rejects.toBe(OUTAGE);
+    await pause();
+    await pause();
+    expect(started.length).toBeLessThanOrEqual(6);
+    expectNoWrites(spies);
+  });
+
+  it("list() failing rejects", async () => {
+    const d = deps();
+    vi.spyOn(d.profileStore, "list").mockRejectedValue(OUTAGE);
+    await expect(checkAllSync(d)).rejects.toBe(OUTAGE);
+  });
+
+  it("an already-aborted signal starts no cat", async () => {
+    const d = deps();
+    await liveCats(d, 3);
+    const readDraft = vi.spyOn(d.profileStore, "readDraft");
+    const result = await checkAllSync(d, AbortSignal.abort());
+    expect(readDraft).not.toHaveBeenCalled();
+    expect(result).toEqual({});
+  });
+
+  it("aborting mid-way stops new cats from starting", async () => {
+    const d = deps();
+    await liveCats(d, 14);
+    const controller = new AbortController();
+    const readDraft = d.profileStore.readDraft.bind(d.profileStore);
+    const started: string[] = [];
+    vi.spyOn(d.profileStore, "readDraft").mockImplementation(async (pid) => {
+      started.push(pid);
+      controller.abort();
+      await pause();
+      return readDraft(pid);
+    });
+    await checkAllSync(d, controller.signal);
+    expect(started.length).toBeLessThanOrEqual(6);
+  });
+
+  it("leaves out a cat that stopped being live after the listing (a race with unpublish)", async () => {
+    const d = deps();
+    const [a] = await liveCats(d, 1);
+    await seed(d, cat(5));
+    const rows = await d.profileStore.list();
+    vi.spyOn(d.profileStore, "list").mockResolvedValue(
+      rows.map((row) => ({ ...row, state: "live" as const })),
+    );
+    expect(await checkAllSync(d)).toEqual({ [a!.id]: "in_sync" });
   });
 });

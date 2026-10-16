@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
+import { dynamic as listDynamic, GET as listGET } from "@/app/api/profiles/sync/route";
 import { dynamic, GET } from "@/app/api/profiles/[id]/sync/route";
 import { fixedClock } from "../../fakes/clock";
 import { memoryLogger } from "../../fakes/logger";
@@ -30,5 +31,17 @@ describe("GET /api/profiles/[id]/sync", () => {
     const request = new NextRequest(`http://localhost:3000/api/profiles/${id}/sync`);
     const response = await GET(request, { params: Promise.resolve({ id }) });
     expect(response.status).toBe(404);
+  });
+});
+
+describe("GET /api/profiles/sync", () => {
+  it("is never cached", () => {
+    expect(listDynamic).toBe("force-dynamic");
+  });
+
+  it("reaches getAllSync: no cats is 200 with an empty states object", async () => {
+    const response = await listGET(new NextRequest("http://localhost:3000/api/profiles/sync"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ states: {} });
   });
 });

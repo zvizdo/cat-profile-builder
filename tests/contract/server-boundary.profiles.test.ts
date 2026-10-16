@@ -96,6 +96,25 @@ async function seedDraft(
   return doc;
 }
 
+describe("listProfiles — the list stays cheap (SC-005)", () => {
+  it("reads no draft, no live page, no media list and no asset record, however many live cats", async () => {
+    const deps = profileDeps();
+    for (const pid of ["aaaaaaaa", "bbbbbbbb", "cccccccc"]) {
+      await seedDraft(deps, pid, `Cat ${pid}`, "2026-09-01T00:00:00.000Z");
+      await deps.profileStore.writePublished(pid, emptyDocument(pid));
+    }
+    const counted = [
+      vi.spyOn(deps.profileStore, "readDraft"),
+      vi.spyOn(deps.profileStore, "readPublished"),
+      vi.spyOn(deps.mediaStore, "listMedia"),
+      vi.spyOn(deps.mediaStore, "readAsset"),
+    ];
+    const result = await listProfilesWith(deps, signedIn);
+    expect(result).toMatchObject({ ok: true });
+    for (const spy of counted) expect(spy).toHaveBeenCalledTimes(0);
+  });
+});
+
 describe("listProfiles", () => {
   it("maps every row to a ProfileSummary, last edited first", async () => {
     const deps = profileDeps();

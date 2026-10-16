@@ -1,9 +1,9 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import { publish, archive } from "@/adapters/pipeline/publish";
-import { getSync } from "@/app/api/_lib/sync";
+import { getAllSync, getSync } from "@/app/api/_lib/sync";
 import { INTERNAL_MESSAGE } from "@/app/api/_lib/respond";
-import { SyncResponseSchema } from "@/core/profile/sync-state";
+import { SyncListResponseSchema, SyncResponseSchema } from "@/core/profile/sync-state";
 import { photoAsset } from "../unit/core/media/builders";
 import { bio, document, hero } from "../unit/core/profile/builders";
 import { pipelineDeps } from "../unit/adapters/pipeline/helpers";
@@ -164,7 +164,152 @@ describe("GET /api/profiles/{id}/sync — answers", () => {
     expect((await answerOf(await call(d, PID))).sync).toBe("unknown");
   });
 
+  it("a live cat whose draft fails its schema is unknown with status 200", async () => {
+    const d = deps();
+    await seed(d);
+    await publish(d, { profileId: PID });
+    await d.profileStore.writeDraft(
+      PID,
+      { ...doc(), name: 42 },
+      { name: "x", line: "", thumbnail: null, updatedAt: doc().updatedAt },
+    );
+    expect((await answerOf(await call(d, PID))).sync).toBe("unknown");
+  });
+
   it("the strict schema rejects an extra field", () => {
     expect(SyncResponseSchema.safeParse({ sync: "ahead", name: NAME }).success).toBe(false);
+  });
+});
+
+// `GET /api/profiles/sync` (T049; contracts/sync-check.md → section 2).
+
+const listCall = (d: Deps, signal?: AbortSignal) =>
+  getAllSync(d, new NextRequest("http://localhost:3000/api/profiles/sync", { signal }));
+
+/** Seeds a cat under its own id, with the one photo; `name` is the draft's current name. */
+async function seedCat(d: Deps, pid: string, name: string) {
+  const document_ = document({
+    id: pid,
+    name,
+    age: "3 years",
+    sex: "female",
+    blocks: [hero(), bio("Purrs.")],
+  });
+  await d.profileStore.writeDraft(pid, document_, {
+    name,
+    line: "",
+    thumbnail: null,
+    updatedAt: document_.updatedAt,
+  });
+  await d.mediaStore.writeAsset(pid, HERO.id, HERO);
+}
+
+const CATS = {
+  inSync: "aaaaaaaa",
+  ahead: "bbbbbbbb",
+  unknown: "cccccccc",
+  draft: "dddddddd",
+  archived: "eeeeeeee",
+  aheadToo: "ffffffff",
+} as const;
+
+/** One cat of every kind: three live (in sync, ahead, unknown), a draft with edits, an archived cat with edits, one more ahead. */
+async function mixedSet(d: Deps) {
+  for (const pid of Object.values(CATS)) {
+    await seedCat(d, pid, `Name-${pid}`);
+    if (pid !== CATS.draft) await publish(d, { profileId: pid });
+  }
+  await archive(d, { profileId: CATS.archived });
+  await seedCat(d, CATS.ahead, "Edited-b");
+  await seedCat(d, CATS.aheadToo, "Edited-f");
+  await seedCat(d, CATS.draft, "Edited-d");
+  await seedCat(d, CATS.archived, "Edited-e");
+  await d.mediaStore.deleteMedia(CATS.unknown, HERO.id);
+}
+
+async function listAnswerOf(response: Response) {
+  expect(response.status).toBe(200);
+  const raw: unknown = await response.json();
+  return { raw, states: SyncListResponseSchema.parse(raw).states };
+}
+
+describe("GET /api/profiles/sync — denials", () => {
+  it("signed out: 401, the shared body, and no store call", async () => {
+    const d = deps(false);
+    const spies = [...readSpies(d), ...writeSpies(d)];
+    const response = await listCall(d);
+    expect(response.status).toBe(401);
+    expect((await errorOf(response)).code).toBe("unauthorized");
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("a store that throws for any cat: 500, the generic body, no partial states, no writes", async () => {
+    const d = deps();
+    await mixedSet(d);
+    const spies = writeSpies(d);
+    const readDraft = d.profileStore.readDraft.bind(d.profileStore);
+    d.profileStore.readDraft = async (pid) => {
+      if (pid === CATS.ahead) throw new Error("bucket exploded: secret-detail-123");
+      return readDraft(pid);
+    };
+    const response = await listCall(d);
+    expect(response.status).toBe(500);
+    const text = await response.clone().text();
+    expect(text).not.toContain("secret-detail-123");
+    expect(text).not.toContain("states");
+    expect(await errorOf(response)).toEqual({ code: "internal", message: INTERNAL_MESSAGE });
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("list() itself failing: 500 and the generic body", async () => {
+    const d = deps();
+    d.profileStore.list = async () => {
+      throw new Error("listing exploded: secret-detail-456");
+    };
+    const response = await listCall(d);
+    expect(response.status).toBe(500);
+    expect(await response.clone().text()).not.toContain("secret-detail-456");
+    expect(await errorOf(response)).toEqual({ code: "internal", message: INTERNAL_MESSAGE });
+  });
+});
+
+describe("GET /api/profiles/sync — answers", () => {
+  it("a mixed set marks exactly the ahead cats, keys only live cats, and writes nothing (SC-004)", async () => {
+    const d = deps();
+    await mixedSet(d);
+    const spies = writeSpies(d);
+    spies.forEach((spy) => spy.mockClear());
+    const { raw, states } = await listAnswerOf(await listCall(d));
+    expect(states).toEqual({
+      [CATS.inSync]: "in_sync",
+      [CATS.ahead]: "ahead",
+      [CATS.unknown]: "unknown",
+      [CATS.aheadToo]: "ahead",
+    });
+    expect(Object.keys(states)).not.toContain(CATS.draft);
+    expect(Object.keys(states)).not.toContain(CATS.archived);
+    expect(JSON.stringify(raw)).not.toMatch(/Name-|Edited-|media2aa/);
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("no cats at all: an empty states object", async () => {
+    expect((await listAnswerOf(await listCall(deps()))).states).toEqual({});
+  });
+
+  it("request.signal reaches the check: an aborted request starts no cat", async () => {
+    const d = deps();
+    await mixedSet(d);
+    const readDraft = vi.spyOn(d.profileStore, "readDraft");
+    const { states } = await listAnswerOf(await listCall(d, AbortSignal.abort()));
+    expect(readDraft).not.toHaveBeenCalled();
+    expect(states).toEqual({});
+  });
+
+  it("the strict schema rejects an extra field and a bad key", () => {
+    expect(SyncListResponseSchema.safeParse({ states: {}, name: NAME }).success).toBe(false);
+    expect(SyncListResponseSchema.safeParse({ states: { X: "ahead" } }).success).toBe(false);
+    expect(SyncListResponseSchema.safeParse({ states: { aaaaaaaa: "not_live" } }).success).toBe(
+      false,
+    );
   });
 });

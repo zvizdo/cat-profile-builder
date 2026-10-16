@@ -383,22 +383,22 @@ after the list has painted, without slowing the list.
 
 ### Server
 
-- [ ] **T047** `[TDD] [US3]` RED: `checkAllSync`
+- [x] **T047** `[TDD] [US3]` RED: `checkAllSync`
   - **Files**: `tests/unit/adapters/pipeline/draft-sync.test.ts`
   - **RED cases**: only cats whose state is `live` are judged and returned; never more than 6 in flight (store with a delay and an in-flight counter); one cat with a corrupt document → `unknown` for that cat while the others are answered; **denial**: a store that throws for any cat → the whole call rejects and no further cat is started; an aborted `AbortSignal` stops new cats from starting; nothing is written (the same spies as T021); the result has no key for a draft or archived cat.
   - **Must fail because**: `checkAllSync` is not exported.
 
-- [ ] **T048** `[TDD] [US3]` GREEN: `checkAllSync`
+- [x] **T048** `[TDD] [US3]` GREEN: `checkAllSync`
   - **Files**: `src/adapters/pipeline/draft-sync.ts`
   - **Do**: `checkAllSync(deps, signal?)` per `data-model.md`: one `profileStore.list()`, keep `live`, run `checkSync` with a pool of 6, stop starting cats on abort or on the first rejection. A `not_live` answer from `checkSync` (a race with unpublish) is left out of the result.
   - **Verify**: T047 green.
 
-- [ ] **T049** `[TDD] [US3]` RED: list route, list contract, and the speed guard
+- [x] **T049** `[TDD] [US3]` RED: list route, list contract, and the speed guard
   - **Files**: `tests/unit/app/sync-route.test.ts`, `tests/contract/server-boundary.sync.test.ts`, `tests/contract/server-boundary.profiles.test.ts`
   - **RED cases**: signed out → 401 and no store call; a mixed set (live in sync, live ahead, live unknown, a draft with edits, an archived cat with edits) → 200 `states` marking exactly the ahead cats (SC-004: no missing and no extra), validated by `SyncListResponseSchema`, no key for the draft or archived cat; **denial, outage**: a store that throws for any cat → 500 shared body and no partial `states`; `list()` itself failing → 500; `request.signal` reaches `checkAllSync`; never writes; the body holds no names or text. **SC-005 guard** (expected to pass at once, it protects the future): wrap the store with a counter, run `listProfilesWith`, and assert `readDraft`, `readPublished`, `listMedia` and `readAsset` are called 0 times.
   - **Must fail because**: `getAllSync` and `src/app/api/profiles/sync/route.ts` do not exist (the guard case is the one that passes).
 
-- [ ] **T050** `[TDD] [US3]` GREEN: `getAllSync` and the list route
+- [x] **T050** `[TDD] [US3]` GREEN: `getAllSync` and the list route
   - **Files**: `src/app/api/_lib/sync.ts` (add `getAllSync(deps, request)`), `src/app/api/profiles/sync/route.ts` (new, `GET`, `dynamic = "force-dynamic"`, passes `request.signal`)
   - **Verify**: T049 green. `src/app/actions/_lib/profiles.ts`'s `listProfilesWith` is not changed.
 

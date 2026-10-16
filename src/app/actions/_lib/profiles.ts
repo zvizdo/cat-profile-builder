@@ -1,6 +1,7 @@
 import "server-only";
 import type { Config } from "@/adapters/config";
 import type { Container } from "@/adapters/container";
+import { judgeLive } from "@/adapters/pipeline/draft-sync";
 import { assetView, type AssetView } from "@/adapters/pipeline/asset-view";
 import { listMetadata } from "@/adapters/pipeline/list-metadata";
 import { readAssets } from "@/adapters/pipeline/read-assets";
@@ -13,7 +14,6 @@ import {
   RefusedError,
 } from "@/core/errors";
 import type { ProfileState } from "@/core/ports";
-import { judgeLive } from "@/adapters/pipeline/draft-sync";
 import { loadProfile, loadPublished } from "@/core/profile/migrations";
 import { publicAddress } from "@/core/profile/slug";
 import {
@@ -215,6 +215,7 @@ export function loadDraftWith(
         document,
         assets: assets.map((asset) => assetView(deps.mediaStore, pid, asset)),
         ...where,
+        // No catch around judgeLive: judgeSync absorbs the typed refusals itself.
         sync: options.withSync === true ? judgeLive(deps, document, assets, live) : "unknown",
       };
     },

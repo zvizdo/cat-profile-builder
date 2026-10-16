@@ -4,7 +4,7 @@ import { NotFoundError, ProfileInvalidError } from "@/core/errors";
 import type { MediaAsset } from "@/core/media/schema";
 import { loadProfile, loadPublished } from "@/core/profile/migrations";
 import type { ProfileDocument, PublishedDocument } from "@/core/profile/schema";
-import { judgeSync, type SyncCheck } from "@/core/profile/sync-state";
+import { judgeSync, type SyncCheck, type SyncState } from "@/core/profile/sync-state";
 import { readAssets } from "./read-assets";
 
 // The draft-ahead check for one cat (feature 003, FR-003, FR-004, FR-014): the adapter only
@@ -55,4 +55,41 @@ export async function checkSync(deps: SyncDeps, pid: string): Promise<SyncCheck>
     );
     return "unknown";
   }
+}
+
+/** How many cats are judged at the same time (contracts/sync-check.md section 2). */
+const POOL_SIZE = 6;
+
+/**
+ * The state of every live cat, keyed by profile id: one `profileStore.list()` call, then
+ * {@link checkSync} for each live cat, at most {@link POOL_SIZE} at a time. A draft or
+ * archived cat has no key, and neither has one that stopped being live since the listing.
+ * The first failure rejects the whole call and no further cat is started; so does an abort
+ * (`signal`), except that an abort resolves with what was answered by then. Writes nothing.
+ */
+export async function checkAllSync(
+  deps: SyncDeps,
+  signal?: AbortSignal,
+): Promise<Record<string, SyncState>> {
+  const pids = (await deps.profileStore.list())
+    .filter((row) => row.state === "live")
+    .map((row) => row.pid);
+  const states: Record<string, SyncState> = {};
+  let next = 0;
+  let failed = false;
+  async function worker(): Promise<void> {
+    while (!failed && signal?.aborted !== true) {
+      const pid = pids[next++];
+      if (pid === undefined) return;
+      try {
+        const answer = await checkSync(deps, pid);
+        if (answer !== "not_live") states[pid] = answer;
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(POOL_SIZE, pids.length) }, worker));
+  return states;
 }

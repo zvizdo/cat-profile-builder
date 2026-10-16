@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
 import type { Container } from "@/adapters/container";
-import { checkSync, type SyncDeps } from "@/adapters/pipeline/draft-sync";
+import { checkAllSync, checkSync, type SyncDeps } from "@/adapters/pipeline/draft-sync";
 import { requireSession } from "@/app/api/_lib/session";
 import { respond } from "@/app/api/_lib/respond";
 import { parseOrThrow } from "@/core/errors";
 import { ProfileIdSchema } from "@/core/profile/schema";
-import type { SyncResponseSchema } from "@/core/profile/sync-state";
+import type { SyncListResponseSchema, SyncResponseSchema } from "@/core/profile/sync-state";
 import type { z } from "zod";
 
 // The single-cat draft-ahead check (`GET /api/profiles/{id}/sync`, contracts/sync-check.md
@@ -28,6 +28,24 @@ export async function getSync(
     await requireSession(request, deps.readSession);
     const pid = parseOrThrow(ProfileIdSchema, id);
     const body: z.infer<typeof SyncResponseSchema> = { sync: await checkSync(deps, pid) };
+    return Response.json(body);
+  } catch (error) {
+    return respond(error, deps.logger);
+  }
+}
+
+/**
+ * Answers `{ states }` for every live cat (`GET /api/profiles/sync`, contracts/sync-check.md
+ * section 2): one key per live cat, none for a draft or an archived cat. `request.signal`
+ * goes to the check, so no new cat is started once the browser is gone. A store outage on
+ * any cat, or on the listing, is the generic `500` with no partial answer; `401` comes first.
+ */
+export async function getAllSync(deps: SyncRouteDeps, request: NextRequest): Promise<Response> {
+  try {
+    await requireSession(request, deps.readSession);
+    const body: z.infer<typeof SyncListResponseSchema> = {
+      states: await checkAllSync(deps, request.signal),
+    };
     return Response.json(body);
   } catch (error) {
     return respond(error, deps.logger);
