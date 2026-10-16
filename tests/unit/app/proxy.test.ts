@@ -28,7 +28,12 @@ describe("guard: no session", () => {
     );
   });
 
-  it.each(["/api/profiles/abcdefgh/draft", "/api/helper/chat"])(
+  it.each([
+    "/api/profiles/abcdefgh/draft",
+    "/api/profiles/abcdefgh/sync",
+    "/api/profiles/sync",
+    "/api/helper/chat",
+  ])(
     "answers %s with 401 and the one error shape",
     async (path) => {
       const response = await guard(request(path), deps);

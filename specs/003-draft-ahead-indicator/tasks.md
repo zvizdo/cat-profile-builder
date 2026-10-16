@@ -224,13 +224,13 @@ exactly as `publish` does (research R7), using `tests/unit/core/profile/builders
 
 ### Boundary: single-cat route and the builder's first answer
 
-- [ ] **T023** `[TDD]` RED: single-cat route and contract
+- [x] **T023** `[TDD]` RED: single-cat route and contract
   - **Files**: `tests/unit/app/sync-route.test.ts` (new, modelled on `tests/unit/app/draft-route.test.ts`), `tests/contract/server-boundary.sync.test.ts` (new, helpers from `tests/contract/boundary.helpers.ts`), `tests/unit/app/proxy.test.ts` (add `/api/profiles/{id}/sync` and `/api/profiles/sync` to the guarded list)
   - **RED cases (contracts/sync-check.md, "Denials")**: signed out → 401 and **no store call**; bad id `"x"`, `"ABCDEFGH"`, a 9-character id → 400 and no store call; unknown id → 404; draft cat and archived cat → 200 `{ sync: "not_live" }`; live cat → 200 with each of `in_sync`, `ahead`, `unknown`, validated by `SyncResponseSchema` (an extra field fails); corrupt `published.json` → 200 `unknown`; **denial, store outage**: a store that throws → 500 with the shared error body, generic message `INTERNAL_MESSAGE`, no detail in the body, and zero writes; the response body carries no document text, name or media id; `writePublished`, `writeDraft`, `writeAsset`, `archive`, `restore`, `deletePublished` never called.
   - **Proxy test**: expected to pass already because the matcher `"/api/profiles/:path*"` (`src/proxy.ts:29`) covers both paths. Record that it is a guard, not a RED.
   - **Must fail because**: `src/app/api/_lib/sync.ts` and the route do not exist.
 
-- [ ] **T024** `[TDD]` GREEN: `getSync` and the single-cat route
+- [x] **T024** `[TDD]` GREEN: `getSync` and the single-cat route
   - **Files**: `src/app/api/_lib/sync.ts` (new, `getSync(deps, request, id)`), `src/app/api/profiles/[id]/sync/route.ts` (new, `GET`, `export const dynamic = "force-dynamic"` as `src/app/api/carousel/route.ts:5`)
   - **Do**: the handler deps are `SyncDeps & Pick<Container, "readSession">` (as `DraftDeps` at `src/app/api/_lib/draft.ts:16`; `SyncDeps` itself stays as in `data-model.md`). `requireSession(request, deps.readSession)` in the handler (ADR-011), validate `id` with `ProfileIdSchema` via `parseOrThrow` **before any store call**, call `checkSync`, answer through `src/app/api/_lib/respond.ts`. The route file only delegates. Async `params` as the other routes do. `getAllSync` is T050.
   - **Verify**: T023 green.
