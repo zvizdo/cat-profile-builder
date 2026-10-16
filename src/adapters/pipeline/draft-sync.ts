@@ -64,8 +64,9 @@ const POOL_SIZE = 6;
  * The state of every live cat, keyed by profile id: one `profileStore.list()` call, then
  * {@link checkSync} for each live cat, at most {@link POOL_SIZE} at a time. A draft or
  * archived cat has no key, and neither has one that stopped being live since the listing.
- * The first failure rejects the whole call and no further cat is started; so does an abort
- * (`signal`), except that an abort resolves with what was answered by then. Writes nothing.
+ * A cat that vanishes between the listing and its check is left out, like `not_live`. The
+ * first other failure rejects the whole call and no further cat is started; so does an abort
+ * (`signal`): it rejects with the signal's reason, never a partial answer. Writes nothing.
  */
 export async function checkAllSync(
   deps: SyncDeps,
@@ -85,11 +86,13 @@ export async function checkAllSync(
         const answer = await checkSync(deps, pid);
         if (answer !== "not_live") states[pid] = answer;
       } catch (error) {
+        if (error instanceof NotFoundError) continue;
         failed = true;
         throw error;
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(POOL_SIZE, pids.length) }, worker));
+  signal?.throwIfAborted();
   return states;
 }

@@ -296,13 +296,14 @@ describe("GET /api/profiles/sync — answers", () => {
     expect((await listAnswerOf(await listCall(deps()))).states).toEqual({});
   });
 
-  it("request.signal reaches the check: an aborted request starts no cat", async () => {
+  it("request.signal reaches the check: an aborted request starts no cat and gets no partial 200", async () => {
     const d = deps();
     await mixedSet(d);
     const readDraft = vi.spyOn(d.profileStore, "readDraft");
-    const { states } = await listAnswerOf(await listCall(d, AbortSignal.abort()));
+    const response = await listCall(d, AbortSignal.abort());
     expect(readDraft).not.toHaveBeenCalled();
-    expect(states).toEqual({});
+    expect(response.status).toBe(500);
+    expect(await response.clone().text()).not.toContain("states");
   });
 
   it("the strict schema rejects an extra field and a bad key", () => {

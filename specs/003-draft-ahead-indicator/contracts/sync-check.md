@@ -48,8 +48,9 @@ Reads performed (for cost reasoning): `readDraft`, `readPublished`, `listMedia` 
 | Success | `200` `{ "states": { "<profile id>": "in_sync" \| "ahead" \| "unknown" } }` (`SyncListResponseSchema`), one key per live cat, none for drafts or archived cats |
 | Concurrency | At most 6 cats are judged at a time |
 | One cat's documents are corrupt | That cat is `"unknown"` (typed `ProfileInvalidError`, `warn` log); `200` for all |
+| A cat vanishes between the listing and its check | Left out of `states`, like `not_live`; `200` for the rest |
 | Store outage on any cat | The whole request fails: `500` shared error body, no partial answer, the browser shows no chips. Only the narrow typed case above is caught |
-| Browser goes away | `request.signal` is passed to `checkAllSync`; no new cat is started once it aborts |
+| Browser goes away | `request.signal` is passed to `checkAllSync`; no new cat is started once it aborts, and the request fails (never a partial `200`) |
 | No session | 401, shared error body |
 | `list()` itself fails | 500, shared error body |
 

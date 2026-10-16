@@ -424,18 +424,42 @@ describe("checkAllSync (T047)", () => {
     expectNoWrites(spies);
   });
 
-  it("never has more than 6 cats in flight, and does use all 6", async () => {
+  /** Wraps every per-cat read so `onRead(pid)` runs first; the wrapped read then waits `gate`. */
+  function wrapReads(d: Deps, onRead: (pid: string) => Promise<void>) {
+    const wrap = <T extends object>(store: T, method: keyof T) => {
+      const original = (store[method] as (...args: string[]) => Promise<unknown>).bind(store);
+      vi.spyOn(store, method as never).mockImplementation((async (
+        pid: string,
+        ...rest: string[]
+      ) => {
+        await onRead(pid);
+        return original(pid, ...rest);
+      }) as never);
+    };
+    wrap(d.profileStore, "readDraft");
+    wrap(d.profileStore, "readPublished");
+    wrap(d.mediaStore, "listMedia");
+    wrap(d.mediaStore, "readAsset");
+  }
+
+  it("never has more than 6 cats in flight across all their reads, and does use all 6", async () => {
     const d = deps();
     const docs = await liveCats(d, 14);
-    const readDraft = d.profileStore.readDraft.bind(d.profileStore);
-    let inFlight = 0;
+    // Calibrate: how many reads one cat's whole check makes.
+    let perCat = 0;
+    wrapReads(d, async () => void (perCat += 1));
+    const rows = await d.profileStore.list();
+    vi.spyOn(d.profileStore, "list").mockResolvedValue(rows.slice(0, 1));
+    await checkAllSync(d);
+    vi.restoreAllMocks();
+    expect(perCat).toBeGreaterThan(3);
+    const reads = new Map<string, number>();
     let peak = 0;
-    vi.spyOn(d.profileStore, "readDraft").mockImplementation(async (pid) => {
-      inFlight += 1;
-      peak = Math.max(peak, inFlight);
+    wrapReads(d, async (pid) => {
+      reads.set(pid, (reads.get(pid) ?? 0) + 1);
+      const active = [...reads.values()].filter((n) => n < perCat).length;
+      peak = Math.max(peak, active);
       await pause();
-      inFlight -= 1;
-      return readDraft(pid);
     });
     const result = await checkAllSync(d);
     expect(Object.keys(result)).toHaveLength(docs.length);
@@ -462,17 +486,22 @@ describe("checkAllSync (T047)", () => {
     const docs = await liveCats(d, 14);
     const readDraft = d.profileStore.readDraft.bind(d.profileStore);
     const started: string[] = [];
+    const running: Promise<unknown>[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
     vi.spyOn(d.profileStore, "readDraft").mockImplementation(async (pid) => {
       started.push(pid);
       if (pid === docs[0]!.id) throw OUTAGE;
-      await pause();
-      return readDraft(pid);
+      const run = gate.then(() => readDraft(pid));
+      running.push(run);
+      return run;
     });
     const spies = spyOnWrites(d);
     await expect(checkAllSync(d)).rejects.toBe(OUTAGE);
-    await pause();
-    await pause();
-    expect(started.length).toBeLessThanOrEqual(6);
+    release();
+    await Promise.all(running);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toHaveLength(6);
     expectNoWrites(spies);
   });
 
@@ -482,16 +511,16 @@ describe("checkAllSync (T047)", () => {
     await expect(checkAllSync(d)).rejects.toBe(OUTAGE);
   });
 
-  it("an already-aborted signal starts no cat", async () => {
+  it("an already-aborted signal starts no cat and rejects", async () => {
     const d = deps();
     await liveCats(d, 3);
     const readDraft = vi.spyOn(d.profileStore, "readDraft");
-    const result = await checkAllSync(d, AbortSignal.abort());
+    const reason = new Error("gone");
+    await expect(checkAllSync(d, AbortSignal.abort(reason))).rejects.toBe(reason);
     expect(readDraft).not.toHaveBeenCalled();
-    expect(result).toEqual({});
   });
 
-  it("aborting mid-way stops new cats from starting", async () => {
+  it("aborting mid-way stops new cats from starting and rejects, never a partial answer", async () => {
     const d = deps();
     await liveCats(d, 14);
     const controller = new AbortController();
@@ -499,12 +528,22 @@ describe("checkAllSync (T047)", () => {
     const started: string[] = [];
     vi.spyOn(d.profileStore, "readDraft").mockImplementation(async (pid) => {
       started.push(pid);
-      controller.abort();
+      if (started.length === 3) controller.abort();
       await pause();
       return readDraft(pid);
     });
-    await checkAllSync(d, controller.signal);
-    expect(started.length).toBeLessThanOrEqual(6);
+    await expect(checkAllSync(d, controller.signal)).rejects.toBeDefined();
+    expect(started).toHaveLength(3);
+  });
+
+  it("leaves out a cat whose draft vanished after the listing; the others are answered", async () => {
+    const d = deps();
+    const [a, b, c] = await liveCats(d, 3);
+    const readDraft = d.profileStore.readDraft.bind(d.profileStore);
+    vi.spyOn(d.profileStore, "readDraft").mockImplementation(async (pid) =>
+      pid === b!.id ? null : readDraft(pid),
+    );
+    expect(await checkAllSync(d)).toEqual({ [a!.id]: "in_sync", [c!.id]: "in_sync" });
   });
 
   it("leaves out a cat that stopped being live after the listing (a race with unpublish)", async () => {
