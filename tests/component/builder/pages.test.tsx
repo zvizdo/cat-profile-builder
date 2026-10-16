@@ -109,6 +109,7 @@ describe("BuilderIdPage", () => {
       assets: [],
       state: "draft",
       url: null,
+      sync: "in_sync",
     });
     render(await BuilderIdPage({ params }));
     expect(actions.load).toHaveBeenCalledWith("abcdefgh");
@@ -128,6 +129,7 @@ describe("BuilderIdPage", () => {
       assets: [],
       state: "draft",
       url: null,
+      sync: "in_sync",
     });
     expect(await generateMetadata({ params })).toEqual({ title: "Charlotte · Builder" });
   });
@@ -139,6 +141,7 @@ describe("BuilderIdPage", () => {
       assets: [],
       state: "draft",
       url: null,
+      sync: "in_sync",
     });
     render(await BuilderIdPage({ params }));
     expect(screen.getByRole("heading", { level: 1, name: "Unnamed cat" })).toBeInTheDocument();

@@ -235,12 +235,12 @@ exactly as `publish` does (research R7), using `tests/unit/core/profile/builders
   - **Do**: the handler deps are `SyncDeps & Pick<Container, "readSession">` (as `DraftDeps` at `src/app/api/_lib/draft.ts:16`; `SyncDeps` itself stays as in `data-model.md`). `requireSession(request, deps.readSession)` in the handler (ADR-011), validate `id` with `ProfileIdSchema` via `parseOrThrow` **before any store call**, call `checkSync`, answer through `src/app/api/_lib/respond.ts`. The route file only delegates. Async `params` as the other routes do. `getAllSync` is T050.
   - **Verify**: T023 green.
 
-- [ ] **T025** `[TDD]` RED: `loadDraft` returns `sync`
+- [x] **T025** `[TDD]` RED: `loadDraft` returns `sync`
   - **Files**: `tests/contract/server-boundary.profiles.test.ts`, and in the same step the `loadDraft` mocks typed as `ActionResult<LoadedDraft>` in `tests/component/builder/pages.test.tsx` (lines ~16-20) and `tests/component/profile/pages.test.tsx` (~:23), which now answer `sync: "in_sync"` (research R3). Without this, `pnpm typecheck` breaks when T026 makes the field required.
   - **RED cases**: `loadDraftWith(container, id, { withSync: true })` returns `sync` `in_sync`, `ahead`, `unknown` (content equal, photo details unbuildable) and `not_live` for four seeded cats; without `{ withSync: true }` it returns `"unknown"` and the store's `readAsset` and `listMedia` call counts do not rise above today's (no judging work); a judgement failure of the typed kind → `unknown` and `loadDraft` still succeeds (FR-015); a corrupt live copy still fails `loadDraft` exactly as today.
   - **Must fail because**: `LoadedDraft` has no `sync` field (assertion on `undefined`).
 
-- [ ] **T026** `[TDD]` GREEN: `loadDraft` opt-in `sync`
+- [x] **T026** `[TDD]` GREEN: `loadDraft` opt-in `sync`
   - **Files**: `src/app/actions/_lib/profiles.ts` (`LoadedDraft` gains `sync: SyncCheck`; `publication()` also returns the parsed live copy so it is read and parsed once; `loadDraftWith` takes `options?: { withSync?: boolean }` and calls `judgeLive` on data it already holds), `src/app/actions/profiles.ts` (`loadDraft(id, options?)` passes it through)
   - **Verify**: T025 green; `tests/contract/server-boundary.test.ts` and the other existing contract files stay green; **`pnpm typecheck` is clean** (the two `pages.test.tsx` mocks were updated in T025).
 

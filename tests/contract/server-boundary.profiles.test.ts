@@ -15,7 +15,10 @@ import { saveDraft } from "@/app/api/_lib/draft";
 import { INTERNAL_MESSAGE } from "@/app/api/_lib/respond";
 import { UpstreamError } from "@/core/errors";
 import type { IdSource } from "@/core/ports";
+import { publish } from "@/adapters/pipeline/publish";
 import { ProfileDocumentSchema, type ProfileDocument } from "@/core/profile/schema";
+import { photoAsset } from "../unit/core/media/builders";
+import { bio, document as pageDocument, hero } from "../unit/core/profile/builders";
 import { fixedClock } from "../fakes/clock";
 import { sequentialIds } from "../fakes/id-source";
 import { memoryLogger } from "../fakes/logger";
@@ -227,6 +230,7 @@ describe("loadDraft", () => {
       document: doc,
       state: "draft",
       url: null,
+      sync: "unknown",
       assets: [
         {
           ...asset,
@@ -297,6 +301,84 @@ describe("loadDraft", () => {
     expect(await loadDraftWith(profileDeps(), PID, signedOut)).toMatchObject({
       error: { code: "unauthorized" },
     });
+  });
+});
+
+describe("loadDraft — the opt-in sync answer (T025; contracts/sync-check.md section 3)", () => {
+  const HERO = photoAsset({ id: "media2aa", fileName: "window.jpg" });
+
+  /** A ready cat; `live` publishes it, `edit` then changes the name so the draft is ahead. */
+  async function seedCat(
+    deps: ReturnType<typeof profileDeps>,
+    pid: string,
+    options: { live?: boolean; edit?: boolean } = {},
+  ) {
+    const doc = pageDocument({
+      id: pid,
+      name: "Charlotte",
+      age: "3 years",
+      sex: "female",
+      blocks: [hero(), bio("Purrs.")],
+    });
+    const write = (d: ProfileDocument) =>
+      deps.profileStore.writeDraft(pid, d, {
+        name: d.name,
+        line: "",
+        thumbnail: null,
+        updatedAt: d.updatedAt,
+      });
+    await write(doc);
+    await deps.mediaStore.writeAsset(pid, HERO.id, HERO);
+    if (options.live === true) {
+      expect(await publish(deps, { profileId: pid })).toMatchObject({ published: true });
+    }
+    if (options.edit === true) await write({ ...doc, name: "Lottie" });
+  }
+
+  it("answers in_sync, ahead, unknown and not_live for four seeded cats", async () => {
+    const deps = profileDeps();
+    await seedCat(deps, "aaaaaaaa", { live: true });
+    await seedCat(deps, "bbbbbbbb", { live: true, edit: true });
+    await seedCat(deps, "cccccccc", { live: true });
+    await deps.mediaStore.deleteMedia("cccccccc", HERO.id);
+    await seedCat(deps, "dddddddd");
+    const opt = { withSync: true };
+    const sync = async (id: string) => {
+      const result = await loadDraftWith(deps, id, signedIn, opt);
+      return result.ok ? result.sync : result;
+    };
+    expect(await sync("aaaaaaaa")).toBe("in_sync");
+    expect(await sync("bbbbbbbb")).toBe("ahead");
+    expect(await sync("cccccccc")).toBe("unknown");
+    expect(await sync("dddddddd")).toBe("not_live");
+  });
+
+  it("without the option answers unknown and does no extra reading", async () => {
+    const deps = profileDeps();
+    await seedCat(deps, PID, { live: true, edit: true });
+    const listMedia = vi.spyOn(deps.mediaStore, "listMedia");
+    const readAsset = vi.spyOn(deps.mediaStore, "readAsset");
+    const plain = await loadDraftWith(deps, PID, signedIn);
+    expect(plain).toMatchObject({ ok: true, sync: "unknown" });
+    const baseline = [listMedia.mock.calls.length, readAsset.mock.calls.length];
+    expect(baseline).toEqual([1, 1]);
+    listMedia.mockClear();
+    readAsset.mockClear();
+    const judged = await loadDraftWith(deps, PID, signedIn, { withSync: true });
+    expect(judged).toMatchObject({ ok: true, sync: "ahead" });
+    expect([listMedia.mock.calls.length, readAsset.mock.calls.length]).toEqual(baseline);
+  });
+
+  it("a live copy that cannot be read still fails loadDraft, with or without the option", async () => {
+    const deps = profileDeps();
+    await seedCat(deps, PID);
+    await deps.profileStore.writePublished(PID, { nonsense: true });
+    for (const options of [undefined, { withSync: true }]) {
+      expect(await loadDraftWith(deps, PID, signedIn, options)).toMatchObject({
+        ok: false,
+        error: { code: "invalid" },
+      });
+    }
   });
 });
 

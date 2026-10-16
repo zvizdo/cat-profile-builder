@@ -103,6 +103,7 @@ describe("/builder/[id]/preview", () => {
       assets: [CAT],
       state: "draft",
       url: null,
+      sync: "in_sync",
     });
     render(await PreviewPage({ params }));
     expect(screen.getByText("Preview · this is how the page looks once published")).toBeVisible();

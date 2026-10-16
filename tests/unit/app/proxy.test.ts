@@ -33,17 +33,14 @@ describe("guard: no session", () => {
     "/api/profiles/abcdefgh/sync",
     "/api/profiles/sync",
     "/api/helper/chat",
-  ])(
-    "answers %s with 401 and the one error shape",
-    async (path) => {
-      const response = await guard(request(path), deps);
-      expect(response.status).toBe(401);
-      expect(response.headers.get("content-type")).toContain("application/json");
-      expect(await response.json()).toEqual({
-        error: { code: "unauthorized", message: SIGN_IN_MESSAGE },
-      });
-    },
-  );
+  ])("answers %s with 401 and the one error shape", async (path) => {
+    const response = await guard(request(path), deps);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(await response.json()).toEqual({
+      error: { code: "unauthorized", message: SIGN_IN_MESSAGE },
+    });
+  });
 
   it("treats a token it cannot verify like no token", async () => {
     const foreign = await createSessionToken("some-other-secret-here", NOW);

@@ -7,6 +7,7 @@ import {
   deleteProfileWith,
   listProfilesWith,
   loadDraftWith,
+  type LoadDraftOptions,
   type LoadedDraft,
   type ProfileSummary,
 } from "@/app/actions/_lib/profiles";
@@ -27,9 +28,12 @@ export async function createProfile(): Promise<ActionResult<{ id: string }>> {
   return result;
 }
 
-/** The draft to open in the builder, validated, with its media records. */
-export async function loadDraft(id: string): Promise<ActionResult<LoadedDraft>> {
-  return loadDraftWith(getContainer(), id);
+/** The draft to open in the builder, validated, with its media records; `{ withSync: true }` also judges it against the live page. */
+export async function loadDraft(
+  id: string,
+  options?: LoadDraftOptions,
+): Promise<ActionResult<LoadedDraft>> {
+  return loadDraftWith(getContainer(), id, undefined, options);
 }
 
 /** Deletes a draft cat after the UI has confirmed it; refused for a live or archived one. */

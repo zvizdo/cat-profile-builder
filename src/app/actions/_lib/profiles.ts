@@ -13,13 +13,16 @@ import {
   RefusedError,
 } from "@/core/errors";
 import type { ProfileState } from "@/core/ports";
+import { judgeLive } from "@/adapters/pipeline/draft-sync";
 import { loadProfile, loadPublished } from "@/core/profile/migrations";
 import { publicAddress } from "@/core/profile/slug";
 import {
   ProfileDocumentSchema,
   ProfileIdSchema,
   type ProfileDocument,
+  type PublishedDocument,
 } from "@/core/profile/schema";
+import type { SyncCheck } from "@/core/profile/sync-state";
 
 // The logic behind the four profile Server Actions in `src/app/actions/profiles.ts`
 // (contracts/server-boundary.md). It lives here, outside the `"use server"` file, so the
@@ -46,13 +49,21 @@ export interface ProfileSummary {
 /**
  * What the builder shell opens with: the validated document, its media records as views,
  * where the cat stands, and — while a published copy exists, live or archived — its public
- * address (the archived one answers 404 until restored).
+ * address (the archived one answers 404 until restored), and whether republishing would
+ * change the live page. `sync` is `unknown` unless the caller asked for it.
  */
 export interface LoadedDraft {
   document: ProfileDocument;
   assets: AssetView[];
   state: ProfileState;
   url: string | null;
+  sync: SyncCheck;
+}
+
+/** What a caller may ask of {@link loadDraftWith}. */
+export interface LoadDraftOptions {
+  /** Judge the draft against the live page (the builder page's render call only). */
+  withSync?: boolean;
 }
 
 /** The one sentence a volunteer sees for a stored document that fails its schema (FR-018). */
@@ -171,19 +182,27 @@ async function readDocument(deps: ProfileDeps, id: string): Promise<ProfileDocum
 async function publication(
   deps: ProfileDeps,
   pid: string,
-): Promise<Pick<LoadedDraft, "state" | "url">> {
+): Promise<Pick<LoadedDraft, "state" | "url"> & { live: PublishedDocument | null }> {
   const live = await deps.profileStore.readPublished(pid);
   const stored = live ?? (await deps.profileStore.readArchived(pid));
-  if (stored === null) return { state: "draft", url: null };
-  const url = publicAddress(deps.config.PUBLIC_BASE_URL, loadPublished(stored).slug, pid);
-  return { state: live === null ? "archived" : "live", url };
+  if (stored === null) return { state: "draft", url: null, live: null };
+  const parsed = loadPublished(stored);
+  const url = publicAddress(deps.config.PUBLIC_BASE_URL, parsed.slug, pid);
+  return live === null
+    ? { state: "archived", url, live: null }
+    : { state: "live", url, live: parsed };
 }
 
-/** The validated draft, its media records as views and its publication, or `not_found`, or `invalid` with the one sentence. */
+/**
+ * The validated draft, its media records as views and its publication, or `not_found`, or
+ * `invalid` with the one sentence. With `{ withSync: true }` it also judges the draft against
+ * the live page from data already in hand (no extra read); otherwise `sync` is `unknown`.
+ */
 export function loadDraftWith(
   deps: ProfileDeps,
   id: string,
   getCookies?: GetCookies,
+  options: LoadDraftOptions = {},
 ): Promise<ActionResult<LoadedDraft>> {
   return withSession(
     deps,
@@ -191,10 +210,12 @@ export function loadDraftWith(
       const pid = parseOrThrow(ProfileIdSchema, id);
       const document = await readDocument(deps, pid);
       const assets = await readAssets(deps, pid);
+      const { live, ...where } = await publication(deps, pid);
       return {
         document,
         assets: assets.map((asset) => assetView(deps.mediaStore, pid, asset)),
-        ...(await publication(deps, pid)),
+        ...where,
+        sync: options.withSync === true ? judgeLive(deps, document, assets, live) : "unknown",
       };
     },
     getCookies,
