@@ -112,12 +112,12 @@ refactor) touch different files from T012 to T019 and may run beside them.
 
 ### Core: wire types first (stream split point)
 
-- [ ] **T005** `[TDD] [SUBAGENT]` RED: wire schemas
+- [x] **T005** `[TDD] [SUBAGENT]` RED: wire schemas
   - **Files**: `tests/unit/core/profile/sync-state.test.ts` (new)
   - **RED**: cases `SyncStateSchema` accepts exactly `in_sync`, `ahead`, `unknown` and refuses `not_live`; `SyncCheckSchema` accepts those three plus `not_live` and refuses `"live"`; `SyncResponseSchema` is strict (an extra key fails, a missing `sync` fails); `SyncListResponseSchema` is strict, keys must be valid `ProfileIdSchema` ids (`"x"`, `"ABCDEFGH"` refused), values may not be `not_live`.
   - **Must fail because**: `src/core/profile/sync-state.ts` does not exist (import error is the accepted first RED). Run it, paste the failure.
 
-- [ ] **T006** `[TDD]` GREEN: wire types and schemas
+- [x] **T006** `[TDD]` GREEN: wire types and schemas
   - **Files**: `src/core/profile/sync-state.ts` (new)
   - **Do**: export `SyncStateSchema`, `SyncState`, `SyncCheckSchema`, `SyncCheck`, `SyncResponseSchema`, `SyncListResponseSchema` exactly as in `data-model.md`. Types are `z.infer`, no hand-written twin. Do not write `judgeSync` yet.
   - **Verify**: T005 green. After this task stream A and stream B can split (plan, Parallel Execution).
@@ -129,12 +129,12 @@ refactor) touch different files from T012 to T019 and may run beside them.
   - **Do**: run those three files now and paste the result. Note `git diff --stat tests/` is empty for them.
   - **Rule for T010**: these three files must stay green and **unedited** through the refactor. If one must change, stop and ask.
 
-- [ ] **T008** `[TDD] [P] [SUBAGENT]` RED: `buildPublished`
+- [x] **T008** `[TDD] [P] [SUBAGENT]` RED: `buildPublished`
   - **Files**: `tests/unit/core/profile/published-assembly.test.ts` (new)
   - **RED**: `buildPublished(doc, media, publishedAt)` returns `{ ...doc, publishedAt, slug: slugify(doc.name), media }` for the fixture builders in `tests/unit/core/profile/builders.ts`; the result passes `PublishedDocumentSchema`; it throws `ProfileInvalidError` for the same inputs `publish` refuses (a media key that a block does not need is fine, a block that names a media id missing from `media` is not, if the schema says so; copy the real refusals from `publish.test.ts`); it does not mutate `doc` or `media`.
   - **Must fail because**: `src/core/profile/published-assembly.ts` does not exist.
 
-- [ ] **T009** `[TDD]` GREEN: `buildPublished`
+- [x] **T009** `[TDD]` GREEN: `buildPublished`
   - **Files**: `src/core/profile/published-assembly.ts` (new)
   - **Do**: signature from `data-model.md`; body is `parseOrThrow(PublishedDocumentSchema, { ...doc, publishedAt, slug: slugify(doc.name), media })`. Copy the exact error type `publish` raises today.
   - **Verify**: T008 green; core coverage for the file 100 %.
