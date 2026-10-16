@@ -25,3 +25,4 @@ by saying so explicitly.
 | [016](016-photo-enhancement.md) | Photo enhancement (deterministic, no model) |
 | [017](017-helper-markdown.md) | The helper's replies render Markdown |
 | [018](018-fundraiser-state-in-the-address.md) | The fundraiser display keeps its numbers in the page address |
+| [019](019-draft-ahead-is-rebuilt-not-stored.md) | Draft-ahead is judged by rebuilding and comparing, not by a stored stamp |

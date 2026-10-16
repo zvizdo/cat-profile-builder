@@ -76,22 +76,22 @@ pass and one reviewer pass per group.
 
 **Purpose**: a known-good baseline, the Next.js reading, and the two items that depend on nothing.
 
-- [ ] **T001** Baseline on the feature branch
+- [x] **T001** Baseline on the feature branch
   - **Files**: none
   - **Do**: `git branch --show-current`. If it is not `003-draft-ahead-indicator` (the session started on `main`), stop and ask the maintainer to create or approve the branch; do not create it silently, and make **no commit on `main`**. Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test`. Record the coverage numbers for core and the app as the starting point.
   - **Verify**: all green, output pasted. If anything is red before our changes, stop and tell the user.
 
-- [ ] **T002** Read the Next.js guides this feature depends on
+- [x] **T002** Read the Next.js guides this feature depends on
   - **Files**: `node_modules/next/dist/docs/01-app/02-guides/server-actions.md` (lines about one-at-a-time dispatch, research R4), the `route.md` reference for Route Handlers (`force-dynamic`, `request.signal`).
   - **Do**: confirm the quoted claims in research R4 still hold in the installed version. If either claim is wrong, stop and tell the user: R4's choice of Route Handlers rests on them.
   - **Verify**: one sentence each, with the file and line.
 
-- [ ] **T003** `[P] [SUBAGENT]` Write ADR-019 and its README line
+- [x] **T003** `[P] [SUBAGENT]` Write ADR-019 and its README line
   - **Files**: `references/project/adr/019-draft-ahead-is-rebuilt-not-stored.md` (new), `references/project/adr/README.md` (add one row after the `018` row at line 27, same table format).
   - **Do**: follow research R8: the rule (rebuild what `publish` would write, compare with the stored live file, ignore `updatedAt`, `publishedAt`, `slug`); the three states and the unknown rule; why no stored fingerprint (FR-016); that the list uses the same rule lazily after paint; Route Handlers over Server Actions and the sequential-dispatch fact; rejected alternatives (stored stamp, per-cat check in `listProfiles`, polling). Match the layout of ADR-018.
   - **Verify**: `pnpm format:check` passes; the README row links to the new file; the ADR names no behaviour that research R1 to R4 do not state.
 
-- [ ] **T004** `[P]` T-R1a/b prerequisite: look for pre-F23 published files in the real store
+- [x] **T004** `[P]` T-R1a/b prerequisite: look for pre-F23 published files in the real store
   - **Files**: none (read only). Reports into `research.md` only if the maintainer asks.
   - **Do**: with the maintainer's go-ahead for read access, list the real store's `published.json` files and search for `"src": "https://` inside any `media` entry (research R1, T-R1b). Read only; write nothing; call no external API that writes.
   - **Verify**: report "none found" or the count. If none, `fileKey` stays anyway (T015). If some, T014 adds one fixture for them. If read access is not given, say "not verified" and carry on: T014 includes the legacy-URL case either way.
