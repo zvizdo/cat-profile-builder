@@ -107,7 +107,8 @@ describe("proxy", () => {
   it("reads the secret and the base URL from the environment", async () => {
     vi.stubEnv("SESSION_SECRET", SECRET);
     vi.stubEnv("PUBLIC_BASE_URL", "http://localhost:3000");
-    const token = await createSessionToken(SECRET, ago(2 * DAY));
+    // proxy() reads the real clock here, so the token must be dated from it, not from NOW.
+    const token = await createSessionToken(SECRET, new Date(Date.now() - 2 * DAY));
     const response = await proxy(request("/builder", token));
     expect(response.status).toBe(200);
     expect(response.cookies.get(SESSION_COOKIE)?.secure).toBeFalsy();
