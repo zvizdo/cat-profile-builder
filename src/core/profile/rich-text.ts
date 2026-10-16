@@ -112,14 +112,17 @@ function applyMark(run: Run, mark: TiptapMark): void {
  * extension set (`heading`, `image`, an `underline` mark, …) or an `href` that is not
  * `http:`/`https:` throws a `ZodError` — this function never coerces untrusted input into a
  * document. An empty text run is dropped; a paragraph left with no runs becomes
- * `{ runs: [] }`, and a doc with no paragraphs becomes `{ paragraphs: [] }`.
+ * `{ runs: [] }`, and a doc with no paragraphs, or only empty ones, becomes `{ paragraphs: [] }`.
  */
 export function fromTiptap(json: unknown): RichText {
   const doc = TiptapDocSchema.parse(json);
   const paragraphs = (doc.content ?? []).map((paragraph) => ({
     runs: (paragraph.content ?? []).filter((node) => node.text.length > 0).map(runFromTiptapText),
   }));
-  return RichTextSchema.parse({ paragraphs });
+  // The editor keeps one empty paragraph once its text is deleted, where a never-edited bio
+  // has none; a document with nothing in it is stored one way only, so the two compare equal.
+  const blank = paragraphs.every((paragraph) => paragraph.runs.length === 0);
+  return RichTextSchema.parse({ paragraphs: blank ? [] : paragraphs });
 }
 
 function textNodeToTiptap(run: Run): TiptapTextNode {

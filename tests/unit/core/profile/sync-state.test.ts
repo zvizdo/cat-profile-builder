@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { resolveManifest, type PublicUrls } from "@/core/media/manifest";
 import { type MediaAsset } from "@/core/media/schema";
+import { fromTiptap } from "@/core/profile/rich-text";
 import { buildPublished } from "@/core/profile/published-assembly";
 import {
+  ProfileDocumentSchema,
   type Block,
   type ProfileDocument,
   type PublishedDocument,
@@ -222,7 +225,7 @@ describe("judgeSync: equality edge cases", () => {
     expect(judge(base, assets, stripped)).toBe("ahead");
   });
 
-  it("says ahead when the same blocks sit in another order inside a block", () => {
+  it("says ahead when the same blocks sit in another order in a gallery's mediaIds", () => {
     const g = draftDoc({
       blocks: [
         hero(PHOTO_ID),
@@ -308,5 +311,102 @@ describe("judgeSync: media", () => {
     expect(judge(base, assets, withEntry(live, PHOTO_ID, { src: legacy("9999999999") }))).toBe(
       "ahead",
     );
+  });
+});
+
+describe("judgeSync: unknown rule and narrow catch", () => {
+  const base = draftDoc({ blocks: [hero(PHOTO_ID), bio("Hi."), video(VIDEO_ID)] });
+  const ready = [photoAsset(), videoAsset()];
+  const live = liveOf(base, ready);
+  const unbuildable: Array<[string, MediaAsset[]]> = [
+    ["processing", [photoAsset({ status: "processing" }), videoAsset()]],
+    ["no description", [photoAsset({ alt: null }), videoAsset()]],
+    ["needs-trim", [photoAsset(), videoAsset({ status: "needs-trim" })]],
+    ["missing record", [videoAsset()]],
+    ["a photo in a video slot", [photoAsset(), photoAsset({ id: VIDEO_ID })]],
+  ];
+
+  it.each(unbuildable)(
+    "says unknown when content is equal and media is unbuildable: %s",
+    (_n, assets) => {
+      expect(judge(base, assets, live)).toBe("unknown");
+    },
+  );
+
+  it.each(unbuildable)(
+    "says ahead when content differs and media is unbuildable: %s",
+    (_n, assets) => {
+      expect(judge({ ...base, name: "Lottie" }, assets, live)).toBe("ahead");
+    },
+  );
+
+  it("says in_sync for a cat that fails today's readiness rules but equals its live page", () => {
+    const old = document({ blocks: [hero(null), bio("")] });
+    expect(judge(old, [], liveOf(old, []))).toBe("in_sync");
+  });
+
+  it("lets an error that is not RefusedError or ProfileInvalidError escape", () => {
+    const boom = new Error("store down");
+    const failing: PublicUrls = {
+      publicUrl: () => {
+        throw boom;
+      },
+    };
+    expect(() => judgeSync({ draft: base, assets: ready, live, urls: failing })).toThrow(boom);
+  });
+
+  it("says unknown when the built page fails the schema (ProfileInvalidError)", () => {
+    const badUrls: PublicUrls = { publicUrl: () => "ftp://nope" };
+    expect(judgeSync({ draft: base, assets: ready, live, urls: badUrls })).toBe("unknown");
+  });
+
+  it("says ahead when a live URL has no /profiles/ segment and the built one does", () => {
+    const odd = withEntry(liveOf(base, ready), PHOTO_ID, { src: "https://cdn.example.com/x.jpg" });
+    expect(judge(base, ready, odd)).toBe("ahead");
+  });
+});
+
+describe("judgeSync: rich text round trip", () => {
+  const assets = [photoAsset()];
+
+  it("says in_sync after a letter is typed in the bio and deleted again", () => {
+    const emptied = document({ blocks: [hero(PHOTO_ID), bio("")] });
+    const liveEmpty = liveOf(emptied, assets);
+    const typedThenDeleted = fromTiptap({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "" }] }],
+    });
+    const bioBlock: Block = { id: "blockaaaaaab", type: "bio", content: typedThenDeleted };
+    const draft = ProfileDocumentSchema.parse({
+      ...emptied,
+      blocks: [emptied.blocks[0], bioBlock],
+    });
+    expect(draft.blocks[1]).toEqual(bioBlock);
+    expect(judge(draft, assets, liveEmpty)).toBe("in_sync");
+  });
+
+  it("says in_sync after a letter is typed in a bio that has text and deleted again", () => {
+    const text = document({ blocks: [hero(PHOTO_ID), bio("She likes sun.")] });
+    const typed = fromTiptap({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "She likes sun." }] }],
+    });
+    const draft = ProfileDocumentSchema.parse({
+      ...text,
+      blocks: [text.blocks[0], { id: "blockaaaaaab", type: "bio", content: typed }],
+    });
+    expect(judge(draft, assets, liveOf(text, assets))).toBe("in_sync");
+  });
+
+  it("parses every fixture to the same value on a second pass", () => {
+    const docs = [
+      draftDoc(),
+      document(),
+      JSON.parse(readFileSync("tests/fixtures/maximal-document.json", "utf8")) as unknown,
+    ];
+    for (const doc of docs) {
+      const once = ProfileDocumentSchema.parse(doc);
+      expect(ProfileDocumentSchema.parse(once)).toEqual(once);
+    }
   });
 });

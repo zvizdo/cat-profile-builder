@@ -130,9 +130,23 @@ describe("fromTiptap: empty input", () => {
     expect(fromTiptap(json)).toEqual({ paragraphs: [{ runs: [{ text: "kept" }] }] });
   });
 
-  it("turns a paragraph with no runs left into { runs: [] }", () => {
+  it("turns a document whose only paragraph is empty into { paragraphs: [] }", () => {
     const json = { type: "doc", content: [{ type: "paragraph" }] };
-    expect(fromTiptap(json)).toEqual({ paragraphs: [{ runs: [] }] });
+    expect(fromTiptap(json)).toEqual({ paragraphs: [] });
+  });
+
+  it("keeps an empty paragraph between paragraphs with text", () => {
+    const json = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "a" }] },
+        { type: "paragraph" },
+        { type: "paragraph", content: [{ type: "text", text: "b" }] },
+      ],
+    };
+    expect(fromTiptap(json)).toEqual({
+      paragraphs: [{ runs: [{ text: "a" }] }, { runs: [] }, { runs: [{ text: "b" }] }],
+    });
   });
 });
 

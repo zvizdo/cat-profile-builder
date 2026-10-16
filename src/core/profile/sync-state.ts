@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProfileInvalidError, RefusedError } from "../errors";
 import { resolveManifest, type PublicUrls } from "../media/manifest";
 import { type MediaAsset } from "../media/schema";
 import { buildPublished } from "./published-assembly";
@@ -49,12 +50,23 @@ export interface JudgeSyncInput {
 export function judgeSync(input: JudgeSyncInput): SyncState {
   const { draft, live } = input;
   if (!sameJson(contentOfDraft(draft), contentOfLive(live))) return "ahead";
-  const built = buildPublished(
-    draft,
-    resolveManifest(draft, input.assets, input.urls),
-    live.publishedAt,
-  );
+  const built = tryBuild(input);
+  if (built === null) return "unknown";
   return sameJson(byFileIdentity(built.media), byFileIdentity(live.media)) ? "in_sync" : "ahead";
+}
+
+/**
+ * The page a publish would write, or `null` when publish would refuse or fail validation
+ * (`RefusedError`, `ProfileInvalidError`). Any other error is not caught: it is a bug or an
+ * outage, not an answer.
+ */
+function tryBuild({ draft, assets, urls, live }: JudgeSyncInput): PublishedDocument | null {
+  try {
+    return buildPublished(draft, resolveManifest(draft, assets, urls), live.publishedAt);
+  } catch (error) {
+    if (error instanceof RefusedError || error instanceof ProfileInvalidError) return null;
+    throw error;
+  }
 }
 
 /** The manifest with each `src` and `poster` reduced to {@link fileKey}, so only the file counts. */

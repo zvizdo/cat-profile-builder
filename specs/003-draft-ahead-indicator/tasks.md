@@ -177,22 +177,22 @@ exactly as `publish` does (research R7), using `tests/unit/core/profile/builders
   - **Do**: when content is equal, `resolveManifest(draft, assets, urls)` (`src/core/media/manifest.ts:28`) then `buildPublished(draft, manifest, live.publishedAt)`; core may import `core/media` (ESLint on `src/core/**` restricts only framework packages, and `readiness.ts` already imports `../media/schema`); compare the manifest with `live.media` by key set and entry, reducing `src` and `poster` to file identity (`fileKey`: the path from `/profiles/` on). Build errors are T017's. Keep every function under 50 lines and complexity under 10.
   - **Verify**: T014 green.
 
-- [ ] **T016** `[TDD]` RED: unknown, refusal, readiness and denial cases
+- [x] **T016** `[TDD]` RED: unknown, refusal, readiness and denial cases
   - **Files**: `tests/unit/core/profile/sync-state.test.ts`
   - **RED cases**: content differs and media is unbuildable (photo processing, no description, needs-trim, missing record, a photo in a video slot) → `ahead` (FR-021); content equal and media unbuildable → `unknown` (FR-015); a cat whose content equals its live page but fails today's readiness rules (age and sex checks at `readiness.ts:137-146`, hero photo at `:53` and the asset checks at `:63-74`) → `in_sync` (research R1, "worth a test"); **denial**: an error that is not `RefusedError` or `ProfileInvalidError`, thrown from `urls.publicUrl`, propagates out of `judgeSync` (narrow catch).
   - **Must fail because**: unbuildable media throws out of `judgeSync` instead of returning `unknown`. **Which cases are RED and which are guards**: "content equal, media unbuildable → `unknown`" and the narrow-catch denial case are RED. "Content differs and media unbuildable → `ahead`" and the readiness-problem `in_sync` case already pass after T015 (content differs returns before media is touched; equal content with buildable media is `in_sync`): run them, record that they pass at once, and keep them as guards.
 
-- [ ] **T017** `[TDD]` GREEN: the unknown rule and the narrow catch
+- [x] **T017** `[TDD]` GREEN: the unknown rule and the narrow catch
   - **Files**: `src/core/profile/sync-state.ts`
   - **Do**: catch only `RefusedError` and `ProfileInvalidError` around the manifest and assembly step and return `unknown`; let anything else propagate. Do not call `checkReadiness`.
   - **Verify**: T016 green; whole file green; core coverage for `sync-state.ts` at least 95 % lines and branches.
 
-- [ ] **T018** `[TDD]` RED: typed-then-deleted bio (T-R1d) and parse idempotence (T-R1c)
+- [x] **T018** `[TDD]` RED: typed-then-deleted bio (T-R1d) and parse idempotence (T-R1c)
   - **Files**: `tests/unit/core/profile/sync-state.test.ts`
   - **Cases**: (T-R1d) take a live copy that holds some bio text; run `fromTiptap` (`src/core/profile/rich-text.ts:117`) over an editor tree where a letter was typed and deleted again (an emptied paragraph); put the result through the draft schema; `judgeSync` must say `in_sync`. Repeat for every rich-text field that is edited through `fromTiptap` (read `BioEditor.tsx` and the other block editors to list them). (T-R1c) for each fixture builder and `tests/fixtures/maximal-document.json`, two `parse` passes are equal.
   - **Note**: the idempotence cases are expected to pass at once (they check a claim read from the schema). Record that. The typed-then-deleted case may pass too; if it does, it is a guard and that is fine. If it fails, it fails because the two representations differ (an empty paragraph versus `[]`).
 
-- [ ] **T019** `[TDD]` GREEN-if-needed: normalise, never loosen the comparison
+- [x] **T019** `[TDD]` GREEN-if-needed: normalise, never loosen the comparison
   - **Files**: `src/core/profile/rich-text.ts` (only if T018 failed)
   - **Do**: if T018 was red, fix the normalisation in `fromTiptap` so both paths give the same value. Do **not** weaken `judgeSync` to hide it. If T018 was green, mark this task "not needed" with the evidence.
   - **Verify**: T018 green; the existing `tests/unit/core/profile/rich-text.test.ts` and the block editor tests stay green.
