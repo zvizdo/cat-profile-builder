@@ -71,7 +71,7 @@ async function publishAndCheck(d: Deps, doc: ProfileDocument, assets?: readonly 
   await seed(d, doc, assets);
   const result = await publish(d, { profileId: doc.id });
   expect(result).toMatchObject({ published: true });
-  return checkSync(d, doc.id);
+  return checked(d, doc.id);
 }
 
 /** Spies on every method of the stores that writes or moves something. */
@@ -86,6 +86,15 @@ function spyOnWrites(d: Deps) {
   ];
 }
 
+/** `checkSync`, proving it wrote nothing: no write method gained a call while it ran. */
+async function checked(d: Deps, pid: string) {
+  const spies = spyOnWrites(d);
+  const before = spies.map((spy) => spy.mock.calls.length);
+  const answer = await checkSync(d, pid);
+  expect(spies.map((spy) => spy.mock.calls.length)).toEqual(before);
+  return answer;
+}
+
 function expectNoWrites(spies: ReturnType<typeof spyOnWrites>) {
   for (const spy of spies) expect(spy).not.toHaveBeenCalled();
 }
@@ -95,13 +104,13 @@ describe("checkSync — not live", () => {
     const d = deps();
     await seed(d, READY);
     const draftSpies = spyOnWrites(d);
-    expect(await checkSync(d, PID)).toBe("not_live");
+    expect(await checked(d, PID)).toBe("not_live");
     expectNoWrites(draftSpies);
     draftSpies.forEach((spy) => spy.mockRestore());
     await publish(d, { profileId: PID });
     await archive(d, { profileId: PID });
     const archivedSpies = spyOnWrites(d);
-    expect(await checkSync(d, PID)).toBe("not_live");
+    expect(await checked(d, PID)).toBe("not_live");
     expectNoWrites(archivedSpies);
   });
 
@@ -181,9 +190,9 @@ describe("checkSync — a cat published before this feature (FR-016)", () => {
   it("is in_sync with a matching draft, and ahead after one edit, with no migration step", async () => {
     const d = deps();
     const draft = await seedPreFeature(d);
-    expect(await checkSync(d, PID)).toBe("in_sync");
+    expect(await checked(d, PID)).toBe("in_sync");
     await writeDraft(d, { ...draft, name: "Lottie" });
-    expect(await checkSync(d, PID)).toBe("ahead");
+    expect(await checked(d, PID)).toBe("ahead");
   });
 });
 
@@ -203,41 +212,44 @@ describe("checkSync — every edit kind, through the real functions (US2)", () =
   it("a moved focal point on a used photo is ahead; on an unused photo it is in_sync (FR-004)", async () => {
     const d = await liveCat();
     await setFocalPoint(d, { profileId: PID, mediaId: "media2ac", focal: { x: 10, y: 20 } });
-    expect(await checkSync(d, PID)).toBe("in_sync");
+    expect(await checked(d, PID)).toBe("in_sync");
     await setFocalPoint(d, { profileId: PID, mediaId: "media2aa", focal: { x: 10, y: 20 } });
-    expect(await checkSync(d, PID)).toBe("ahead");
+    expect(await checked(d, PID)).toBe("ahead");
   });
 
   it("edited alt text on a used photo is ahead; on an unused photo it is in_sync", async () => {
     const d = await liveCat();
     await setAltText(d, { profileId: PID, mediaId: "media2ac", text: "A sunny patch." });
-    expect(await checkSync(d, PID)).toBe("in_sync");
+    expect(await checked(d, PID)).toBe("in_sync");
     await setAltText(d, { profileId: PID, mediaId: "media2aa", text: "A cat at the glass." });
-    expect(await checkSync(d, PID)).toBe("ahead");
+    expect(await checked(d, PID)).toBe("ahead");
   });
 
   it("an edit and then the edit undone is in_sync", async () => {
     const d = await liveCat();
     await setFocalPoint(d, { profileId: PID, mediaId: "media2aa", focal: { x: 10, y: 20 } });
-    expect(await checkSync(d, PID)).toBe("ahead");
+    expect(await checked(d, PID)).toBe("ahead");
     await setFocalPoint(d, { profileId: PID, mediaId: "media2aa", focal: { x: 50, y: 50 } });
-    expect(await checkSync(d, PID)).toBe("in_sync");
+    expect(await checked(d, PID)).toBe("in_sync");
     await setAltText(d, { profileId: PID, mediaId: "media2aa", text: "Something else." });
-    expect(await checkSync(d, PID)).toBe("ahead");
+    expect(await checked(d, PID)).toBe("ahead");
     await setAltText(d, {
       profileId: PID,
       mediaId: "media2aa",
       text: "Charlotte on a windowsill.",
     });
-    expect(await checkSync(d, PID)).toBe("in_sync");
+    expect(await checked(d, PID)).toBe("in_sync");
   });
 
   async function liveClip(inPage: boolean) {
     const d: Deps = {
-      ...pipelineDeps([{ text: "A cat on a step." }, { text: "A cat mid-jump." }], {
-        probe: PROBE_2S,
-        transcode: [TRANSCODED_2S, TRANSCODED_TRIM],
-      }),
+      ...pipelineDeps(
+        [{ text: "A cat on a step." }, { text: "A cat mid-jump." }, { text: "A cat on a step." }],
+        {
+          probe: PROBE_2S,
+          transcode: [TRANSCODED_2S, TRANSCODED_TRIM, TRANSCODED_2S],
+        },
+      ),
       config: { PUBLIC_BASE_URL },
     };
     await d.mediaStore.putOriginal(PID, MID, fixture("clip-2s.mp4"));
@@ -260,29 +272,48 @@ describe("checkSync — every edit kind, through the real functions (US2)", () =
   it("a trimmed clip on the page is ahead", async () => {
     const d = await liveClip(true);
     await trimVideo(d, { profileId: PID, mediaId: MID, start: 0, end: 1 });
-    expect(await checkSync(d, PID)).toBe("ahead");
+    expect(await checked(d, PID)).toBe("ahead");
+  });
+
+  it("a clip trimmed and then trimmed back to the whole clip is in_sync", async () => {
+    // The manifest names the web file by its content revision, so a second trim that
+    // produces the very same bytes as the live one is the same file again.
+    const d = await liveClip(true);
+    await trimVideo(d, { profileId: PID, mediaId: MID, start: 0, end: 1 });
+    expect(await checked(d, PID)).toBe("ahead");
+    await trimVideo(d, { profileId: PID, mediaId: MID, start: 0, end: 2 });
+    expect(await checked(d, PID)).toBe("in_sync");
   });
 
   it("a trimmed clip that is not on the page is in_sync", async () => {
     const d = await liveClip(false);
     await trimVideo(d, { profileId: PID, mediaId: MID, start: 0, end: 1 });
-    expect(await checkSync(d, PID)).toBe("in_sync");
+    expect(await checked(d, PID)).toBe("in_sync");
   });
 });
 
 describe("checkSync — stored data that fails its schema", () => {
+  it("a corrupt draft on a cat that is not live is not_live, with nothing logged", async () => {
+    const d = deps();
+    await d.profileStore.writeDraft(
+      PID,
+      { ...READY, name: 42 },
+      { name: "x", line: "", thumbnail: null, updatedAt: READY.updatedAt },
+    );
+    expect(await checked(d, PID)).toBe("not_live");
+    expect(d.logger.entries).toEqual([]);
+  });
+
   it("a live copy that fails its schema is unknown, with one warn naming paths only", async () => {
     const d = deps();
     await publishAndCheck(d, READY);
     const live = await d.profileStore.readPublished(PID);
     await d.profileStore.writePublished(PID, { ...(live as object), slug: "SECRET VALUE" });
-    const spies = spyOnWrites(d);
-    expect(await checkSync(d, PID)).toBe("unknown");
+    expect(await checked(d, PID)).toBe("unknown");
     const warns = d.logger.entries.filter((e) => e.level === "warn");
     expect(warns).toHaveLength(1);
     expect(warns[0]?.fields).toEqual({ pid: PID, paths: "slug" });
     expect(JSON.stringify(warns)).not.toContain("SECRET VALUE");
-    expectNoWrites(spies);
   });
 
   it("a draft that fails its schema is unknown", async () => {
@@ -293,10 +324,8 @@ describe("checkSync — stored data that fails its schema", () => {
       { ...READY, name: 42 },
       { name: "x", line: "", thumbnail: null, updatedAt: READY.updatedAt },
     );
-    const spies = spyOnWrites(d);
-    expect(await checkSync(d, PID)).toBe("unknown");
+    expect(await checked(d, PID)).toBe("unknown");
     expect(d.logger.entries.filter((e) => e.level === "warn")).toHaveLength(1);
-    expectNoWrites(spies);
   });
 });
 
@@ -355,6 +384,6 @@ describe("judgeLive", () => {
     expect(judgeLive(d, READY, [PHOTO], live)).toBe("in_sync");
     expect(judgeLive(d, { ...READY, name: "Lottie" }, [PHOTO], live)).toBe("ahead");
     await writeDraft(d, { ...READY, name: "Lottie" });
-    expect(await checkSync(d, PID)).toBe("ahead");
+    expect(await checked(d, PID)).toBe("ahead");
   });
 });
