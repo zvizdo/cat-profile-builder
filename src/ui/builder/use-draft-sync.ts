@@ -39,61 +39,98 @@ export interface DraftSync {
   afterPublish: (flushed: ProfileDocument) => void;
 }
 
-/** Keeps the answer to "is the live page behind the draft?" for one cat. */
-export function useDraftSync({ id, save, doc, live, initial }: Options): DraftSync {
-  const [sync, setSync] = useState<SyncState>(initial === "not_live" ? "unknown" : initial);
+// A saved document asks only if it differs from the one last asked about (or the one at
+// open), so a save that changes nothing asks nothing.
+function useSaveTrigger(o: {
+  save: SaveState;
+  doc: ProfileDocument;
+  live: boolean;
+  claim: (json: string) => boolean;
+  check: () => void;
+}) {
+  const { save, doc, live, claim, check } = o;
+  const seenSave = useRef(save);
+  useEffect(() => {
+    if (save === seenSave.current) return;
+    seenSave.current = save;
+    if (save.status !== "saved" || !live) return;
+    if (claim(JSON.stringify(doc))) check();
+  }, [save, doc, live, check, claim]);
+}
+
+// One question in flight at a time: a newer one aborts the older, and only the latest
+// question's answer is handed on.
+function useLatestRequest(id: string, onAnswer: (answer: SyncCheck | null) => void) {
   const counter = useRef(0);
   const controller = useRef<AbortController | null>(null);
-  const latestDoc = useRef(doc);
-  const seenSave = useRef(save);
-  // The document the last save-triggered question (or the page load) was about, so a save
-  // that changes nothing asks nothing.
-  const [opened] = useState(() => JSON.stringify(doc));
-  const asked = useRef<string | null>(null);
-
   const cancel = useCallback(() => {
     counter.current += 1;
     controller.current?.abort();
   }, []);
-
   const check = useCallback(() => {
     cancel();
     const mine = counter.current;
     const own = new AbortController();
     controller.current = own;
     void fetchSync(id, own.signal).then((answer) => {
-      if (mine !== counter.current) return;
-      setSync((last) => {
-        if (answer === null) return navigator.onLine ? "unknown" : last;
-        return answer === "not_live" ? "unknown" : answer;
-      });
+      if (mine === counter.current) onAnswer(answer);
     });
-  }, [id, cancel]);
+  }, [id, cancel, onAnswer]);
+  return { check, cancel };
+}
+
+/** Keeps the answer to "is the live page behind the draft?" for one cat. */
+export function useDraftSync({ id, save, doc, live, initial }: Options): DraftSync {
+  const [sync, setSync] = useState<SyncState>(initial === "not_live" ? "unknown" : initial);
+  const latestDoc = useRef(doc);
+  const [opened] = useState(() => JSON.stringify(doc));
+  const asked = useRef<string | null>(null);
+  const failed = useRef(false);
+
+  const onAnswer = useCallback((answer: SyncCheck | null) => {
+    // A failed question leaves nothing "asked", so the same document asks again.
+    failed.current = answer === null;
+    if (answer === null) asked.current = "";
+    setSync((last) => {
+      if (answer === null) return navigator.onLine ? "unknown" : last;
+      return answer === "not_live" ? "unknown" : answer;
+    });
+  }, []);
+  const { check, cancel } = useLatestRequest(id, onAnswer);
+  const recheck = useCallback(() => {
+    asked.current = "";
+    check();
+  }, [check]);
 
   useEffect(() => {
     latestDoc.current = doc;
   }, [doc]);
   useEffect(() => (live ? undefined : cancel()), [live, cancel]);
   useEffect(() => cancel, [cancel]);
-
   useEffect(() => {
-    if (save === seenSave.current) return;
-    seenSave.current = save;
-    if (save.status !== "saved" || !live) return;
-    const json = JSON.stringify(doc);
-    if (json === (asked.current ?? opened)) return;
-    asked.current = json;
-    check();
-  }, [save, doc, live, check, opened]);
+    const again = () => failed.current && live && check();
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [live, check]);
+  const claim = useCallback(
+    (json: string) => {
+      if (json === (asked.current ?? opened)) return false;
+      asked.current = json;
+      return true;
+    },
+    [opened],
+  );
+  useSaveTrigger({ save, doc, live, claim, check });
 
   const afterPublish = useCallback(
     (flushed: ProfileDocument) => {
       cancel();
+      asked.current = JSON.stringify(flushed);
       if (latestDoc.current === flushed) setSync("in_sync");
       else check();
     },
     [cancel, check],
   );
 
-  return { sync, recheck: check, currentDoc: () => latestDoc.current, afterPublish };
+  return { sync, recheck, currentDoc: () => latestDoc.current, afterPublish };
 }

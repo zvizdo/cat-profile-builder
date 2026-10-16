@@ -388,3 +388,33 @@ describe("publishing", () => {
     expect(screen.queryByText(UP_TO_DATE)).toBeNull();
   });
 });
+
+describe("review fixes", () => {
+  it("shows Republish after publish then undo back to the document the page opened with", async () => {
+    const user = userEvent.setup();
+    onSync = async () => Response.json({ sync: "ahead" });
+    renderBuilder({ state: "draft", url: null });
+    await user.type(name(), "x{Enter}");
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("button", { name: "Published" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await act(async () => {
+      fireEvent(window, new Event("pagehide"));
+    });
+    expect(await screen.findByRole("button", { name: "Republish" })).toBeInTheDocument();
+  });
+
+  it("asks again when the connection comes back after a check that failed", async () => {
+    const user = userEvent.setup();
+    onSync = async () => Response.json({ error: {} }, { status: 500 });
+    renderBuilder();
+    await saveAnEdit(user, "x");
+    await waitFor(() => expect(syncCalls()).toHaveLength(1));
+    onSync = async () => Response.json({ sync: "ahead" });
+    await act(async () => {
+      fireEvent(window, new Event("online"));
+    });
+    expect(await screen.findByRole("button", { name: "Republish" })).toBeInTheDocument();
+    expect(syncCalls()).toHaveLength(2);
+  });
+});
