@@ -24,6 +24,19 @@ const SERVER_DOC = { ...DOC, blocks: [DOC.blocks[0]!], updatedAt: SERVER_AT };
 
 const fetchSpy = vi.fn<typeof fetch>();
 
+/** Answers a sync question `in_sync` and every other request with `draft` (research R3). */
+function byUrl(draft: () => Response | Promise<Response>): typeof fetch {
+  return async (input) =>
+    String(input).endsWith("/sync") ? Response.json({ sync: "in_sync" }) : draft();
+}
+
+/** The `PUT /draft` calls the spy has seen: the only calls these tests count. */
+function draftPuts() {
+  return fetchSpy.mock.calls.filter(
+    ([url, init]) => String(url).endsWith("/draft") && init?.method === "PUT",
+  );
+}
+
 function saved() {
   return Response.json({ updatedAt: SAVED_AT });
 }
@@ -35,7 +48,7 @@ function setOnline(value: boolean) {
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
   fetchSpy.mockReset();
-  fetchSpy.mockImplementation(async () => saved());
+  fetchSpy.mockImplementation(byUrl(() => saved()));
   window.localStorage.clear();
   setOnline(true);
   vi.useFakeTimers();
@@ -83,7 +96,7 @@ describe("Builder: the mirror", () => {
     renderBuilder();
     await addBio();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(draftPuts()).toHaveLength(1);
     expect(readMirror(window.localStorage, DOC.id)).toBeNull();
     // The next edit is based on the version that save produced.
     await press("Quote");
@@ -92,18 +105,24 @@ describe("Builder: the mirror", () => {
 
   it("re-bases, and keeps, the mirror when a save lands for an older document", async () => {
     let release: (() => void) | null = null;
-    fetchSpy.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(saved());
-        }),
+    // Only draft saves are queued: the first waits for `release`, and the follow-up send of
+    // the newer document stays in flight for the whole test.
+    let draftCalls = 0;
+    fetchSpy.mockImplementation(
+      byUrl(() => {
+        draftCalls += 1;
+        if (draftCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            release = () => resolve(saved());
+          });
+        }
+        return new Promise<Response>(() => undefined);
+      }),
     );
-    // The follow-up send of the newer document stays in flight for the whole test.
-    fetchSpy.mockImplementationOnce(() => new Promise(() => undefined));
     renderBuilder();
     await addBio();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(draftPuts()).toHaveLength(1);
     await press("Quote");
     expect(frameOrder()).toEqual(["hero", "bio", "quote"]);
     expect(readMirror(window.localStorage, DOC.id)?.basedOn).toBe(SERVER_AT);
@@ -134,7 +153,7 @@ describe("Builder: the mirror", () => {
     renderBuilder();
     await addBio();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(draftPuts()).toHaveLength(1);
     expect(screen.getByText(/^Draft saved/)).toBeInTheDocument();
     setItem.mockRestore();
     getItem.mockRestore();
@@ -144,18 +163,26 @@ describe("Builder: the mirror", () => {
 describe("Builder: offline", () => {
   it("shows the offline toast when a save fails with the browser offline, and keeps the edit", async () => {
     setOnline(false);
-    fetchSpy.mockRejectedValue(new TypeError("Failed to fetch"));
+    fetchSpy.mockImplementation(
+      byUrl(() => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
     renderBuilder();
     await addBio();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(draftPuts()).toHaveLength(1);
     const toast = screen.getByText(OFFLINE_MESSAGE);
     expect(toast.closest('[role="status"]')).not.toBeNull();
     expect(frameOrder()).toEqual(["hero", "bio"]);
   });
 
   it("does not show the offline toast for a failure while online", async () => {
-    fetchSpy.mockRejectedValue(new TypeError("Failed to fetch"));
+    fetchSpy.mockImplementation(
+      byUrl(() => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
     renderBuilder();
     await addBio();
     await act(() => vi.advanceTimersByTimeAsync(1000));
@@ -164,27 +191,31 @@ describe("Builder: offline", () => {
 
   it("the online event sends exactly one retry, and the toast goes with it", async () => {
     setOnline(false);
-    fetchSpy.mockRejectedValue(new TypeError("Failed to fetch"));
+    fetchSpy.mockImplementation(
+      byUrl(() => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
     renderBuilder();
     await addBio();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(draftPuts()).toHaveLength(1);
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeInTheDocument();
     // Still offline after two seconds: the toast stays and nothing was re-sent.
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(draftPuts()).toHaveLength(1);
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeInTheDocument();
 
     setOnline(true);
-    fetchSpy.mockImplementation(async () => saved());
+    fetchSpy.mockImplementation(byUrl(() => saved()));
     await act(async () => {
       window.dispatchEvent(new Event("online"));
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(draftPuts()).toHaveLength(2);
     expect(screen.queryByText(OFFLINE_MESSAGE)).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(draftPuts()).toHaveLength(2);
     expect(screen.getByText(/^Draft saved/)).toBeInTheDocument();
   });
 });

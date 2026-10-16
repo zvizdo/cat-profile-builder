@@ -86,3 +86,15 @@ export function contrastQuestion(theme: Theme): Pick<Question, "title" | "body">
     body: `${capital(theme.preset)} at this contrast is ${ratio}:1; the floor is 4.5:1.`,
   };
 }
+
+/** The sentence said when the draft holds changes the live page does not (feature 003). */
+export const AHEAD_NOTE = "Your latest changes aren't live yet.";
+
+/** The sentence said when the live page catches up with the draft again. */
+export const UP_TO_DATE = "Your page is up to date.";
+
+/** The chip on a list card whose live page is behind its draft. */
+export const CHANGES_NOT_LIVE = "changes not live";
+
+/** The label of the publish button and the menu's first item when the draft is ahead. */
+export const REPUBLISH = "Republish";

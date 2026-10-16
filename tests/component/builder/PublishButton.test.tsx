@@ -33,10 +33,25 @@ const LIVE: PublishActionResult = { ok: true, url: URL, warnings: [] };
 const fetchSpy = vi.fn<typeof fetch>();
 const scrollSpy = vi.fn();
 
+/** Answers a sync question `in_sync` and every other request with `draft` (research R3). */
+function byUrl(draft: () => Response | Promise<Response>): typeof fetch {
+  return async (input) =>
+    String(input).endsWith("/sync") ? Response.json({ sync: "in_sync" }) : draft();
+}
+
+/** The `PUT /draft` calls the spy has seen: the only calls these tests count. */
+function draftPuts() {
+  return fetchSpy.mock.calls.filter(
+    ([url, init]) => String(url).endsWith("/draft") && init?.method === "PUT",
+  );
+}
+
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
   fetchSpy.mockReset();
-  fetchSpy.mockImplementation(async () => Response.json({ updatedAt: "2026-09-11T12:00:00.000Z" }));
+  fetchSpy.mockImplementation(
+    byUrl(() => Response.json({ updatedAt: "2026-09-11T12:00:00.000Z" })),
+  );
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -215,20 +230,25 @@ describe("readiness", () => {
     await user.type(screen.getByRole("textbox", { name: "Age" }), "3{Enter}");
     await user.click(publishButton());
     await waitFor(() => expect(actions.publish).toHaveBeenCalledTimes(1));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)) as ProfileDocument;
+    expect(draftPuts()).toHaveLength(1);
+    const body = JSON.parse(String(draftPuts()[0]?.[1]?.body)) as ProfileDocument;
     expect(body.age).toBe("3");
-    expect(fetchSpy.mock.invocationCallOrder[0]).toBeLessThan(
+    const putAt = fetchSpy.mock.calls.findIndex(
+      ([url, init]) => String(url).endsWith("/draft") && init?.method === "PUT",
+    );
+    expect(fetchSpy.mock.invocationCallOrder[putAt]).toBeLessThan(
       actions.publish.mock.invocationCallOrder[0] ?? 0,
     );
   });
 
   it("shows a failed save as the error and does not publish", async () => {
     const user = userEvent.setup();
-    fetchSpy.mockImplementation(async () =>
-      Response.json(
-        { error: { code: "invalid", message: "The name is too long." } },
-        { status: 400 },
+    fetchSpy.mockImplementation(
+      byUrl(() =>
+        Response.json(
+          { error: { code: "invalid", message: "The name is too long." } },
+          { status: 400 },
+        ),
       ),
     );
     renderBuilder();
@@ -270,7 +290,7 @@ describe("the contrast question (FR-031)", () => {
     expect(slider("warmth")).toHaveValue("0.5");
     await waitFor(() => expect(actions.publish).toHaveBeenCalledTimes(1));
     // The published draft carries the restored theme, sent before the call.
-    const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)) as ProfileDocument;
+    const body = JSON.parse(String(draftPuts()[0]?.[1]?.body)) as ProfileDocument;
     expect(body.theme).toEqual({ preset: "sand", warmth: 0.5, contrast: 0.5 });
     expect(
       await screen.findByText(`Charlotte is live at ${URL.replace("http://", "")}.`),

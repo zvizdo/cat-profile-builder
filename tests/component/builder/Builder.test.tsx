@@ -21,6 +21,19 @@ vi.mock("@/app/actions/media", () => ({
 }));
 
 const fetchSpy = vi.fn<typeof fetch>();
+
+/** Answers a sync question `in_sync` and every other request with `draft` (research R3). */
+function byUrl(draft: () => Response | Promise<Response>): typeof fetch {
+  return async (input) =>
+    String(input).endsWith("/sync") ? Response.json({ sync: "in_sync" }) : draft();
+}
+
+/** The `PUT /draft` calls the spy has seen: the only calls these tests count. */
+function draftPuts() {
+  return fetchSpy.mock.calls.filter(
+    ([url, init]) => String(url).endsWith("/draft") && init?.method === "PUT",
+  );
+}
 const scrollSpy = vi.fn();
 
 function stamped() {
@@ -30,7 +43,7 @@ function stamped() {
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
   fetchSpy.mockReset();
-  fetchSpy.mockImplementation(async () => stamped());
+  fetchSpy.mockImplementation(byUrl(() => stamped()));
   // The section picker's add (F2) reveals the new frame through `revealTarget`, which
   // reads the reduced-motion query and calls `scrollIntoView`; jsdom has neither. `useSurface`
   // also subscribes to a query list, hence the (unused here) listener methods.
@@ -172,8 +185,8 @@ describe("Builder", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchSpy.mock.calls[0] ?? [];
+    expect(draftPuts()).toHaveLength(1);
+    const [url, init] = draftPuts()[0] ?? [];
     expect(url).toBe("/api/profiles/abcdefgh/draft");
     expect(init?.method).toBe("PUT");
     const sent = JSON.parse(String(init?.body));
@@ -194,16 +207,18 @@ describe("Builder", () => {
     await act(async () => {
       window.dispatchEvent(new Event("pagehide"));
     });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy.mock.calls[0]?.[1]?.keepalive).toBe(true);
+    expect(draftPuts()).toHaveLength(1);
+    expect(draftPuts()[0]?.[1]?.keepalive).toBe(true);
   });
 
   it("keeps the page and shows the server's sentence when the save is refused (FR-027)", async () => {
     vi.useFakeTimers();
-    fetchSpy.mockImplementation(async () =>
-      Response.json(
-        { error: { code: "invalid", message: "The name is too long." } },
-        { status: 400 },
+    fetchSpy.mockImplementation(
+      byUrl(() =>
+        Response.json(
+          { error: { code: "invalid", message: "The name is too long." } },
+          { status: 400 },
+        ),
       ),
     );
     renderBuilder(HERO_ONLY);
@@ -220,7 +235,11 @@ describe("Builder", () => {
   it("keeps one toast stack: the library's refusal and the shell's own toast share it (F38)", async () => {
     vi.useFakeTimers();
     Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
-    fetchSpy.mockRejectedValue(new TypeError("Failed to fetch"));
+    fetchSpy.mockImplementation(
+      byUrl(() => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
     renderBuilder(HERO_ONLY);
     // The library's own refusal (FR-007), raised from the rail…
     const big = new File([""], "long.mp4", { type: "video/mp4" });

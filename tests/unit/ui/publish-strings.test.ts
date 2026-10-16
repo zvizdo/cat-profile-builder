@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  AHEAD_NOTE,
   archiveQuestion,
+  CHANGES_NOT_LIVE,
   contrastQuestion,
   liveSentence,
+  REPUBLISH,
+  UP_TO_DATE,
   unpublishedSentence,
   unpublishQuestion,
 } from "@/ui/builder/publish-strings";
@@ -73,5 +77,14 @@ describe("questions", () => {
     expect(unpublishQuestion("Pip", undefined, "archived").body).toBe(
       "They're archived now; this makes them a plain draft again.",
     );
+  });
+});
+
+describe("draft-ahead strings", () => {
+  it("says the four sentences and labels exactly as the contract writes them", () => {
+    expect(AHEAD_NOTE).toBe("Your latest changes aren't live yet.");
+    expect(UP_TO_DATE).toBe("Your page is up to date.");
+    expect(CHANGES_NOT_LIVE).toBe("changes not live");
+    expect(REPUBLISH).toBe("Republish");
   });
 });

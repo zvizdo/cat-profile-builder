@@ -265,16 +265,16 @@ both edit `tests/component/builder/PublishButton.test.tsx`.
 
 ### Stream B: strings, menu, button (can start after T006 and T020)
 
-- [ ] **T028** `[TDD] [P] [US1]` RED: the four strings
+- [x] **T028** `[TDD] [P] [US1]` RED: the four strings
   - **Files**: `tests/unit/ui/publish-strings.test.ts` (existing; add)
   - **RED**: `AHEAD_NOTE === "Your latest changes aren't live yet."`, `UP_TO_DATE === "Your page is up to date."`, `CHANGES_NOT_LIVE === "changes not live"`, `REPUBLISH === "Republish"`.
   - **Must fail because**: the four names are not exported.
 
-- [ ] **T029** `[TDD] [P] [US1]` GREEN: strings
+- [x] **T029** `[TDD] [P] [US1]` GREEN: strings
   - **Files**: `src/ui/builder/publish-strings.ts`
   - **Verify**: T028 green; existing assertions in that test file unchanged.
 
-- [ ] **T030** `[US1]` Make the existing builder tests tell sync calls from draft saves (research R3)
+- [x] **T030** `[US1]` Make the existing builder tests tell sync calls from draft saves (research R3)
   - **Files**: `tests/component/builder/PublishButton.test.tsx` (default `:39`; count `:218`; `mock.calls[0]` at `:219`, `:273`; swap `:228`), `tests/component/builder/Builder.test.tsx` (default `:33`; counts `:175`, `:197`; `mock.calls[0]` `:176`, `:198`; swaps `:203`, `:223`; the "no fetch on open" test at `:171` stays and stays true), `tests/component/builder/OfflineNotice.test.tsx` (default `:38`; counts `:86`, `:106`, `:137`, `:151`, `:171`, `:175`, `:184`, `:187`; swaps `:95-102`, `:147`, `:158`, `:167`, `:179`). `tests/component/builder/autosave.test.ts` is unaffected (it drives `sendDraft` directly). **Also checked by grep for fetch-spy call counts** (`toHaveBeenCalledTimes` and `mock.calls` on a fetch spy): `RestorePrompt.test.tsx`, `working-lock.test.tsx`, `phone/media-drawer.test.tsx`, `phone/PhoneBuilder.test.tsx`, `phone/catalyst-drawer*.test.tsx`, `phone/slot-picker.test.tsx` — none counts fetch calls (the reviewer's grep and mine agree), so they need no change; the implementer re-runs the grep and records the result.
   - **Do**: give each fetch spy a URL-aware default (a URL ending in `/sync` answers `{ sync: "in_sync" }`) and make the counting assertions count only the `PUT` calls to `/draft`. Do not weaken what any test asserts.
   - **Verify**: all three files green **before** any hook exists (they will not see sync calls yet) and the diff changes only the spies and the counts, not an expectation's meaning. This is a refactor of tests, so no RED.
