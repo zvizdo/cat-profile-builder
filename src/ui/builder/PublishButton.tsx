@@ -1,6 +1,7 @@
 "use client";
 import { Button } from "@/ui/shared/Button";
 import { PublishMenu, type MenuItem } from "./PublishMenu";
+import { REPUBLISH } from "./publish-strings";
 import type { Publishing } from "./use-publishing";
 
 // The topbar's Publish (hi-fi 3a; FR-056): the one primary button while the cat is a
@@ -20,6 +21,8 @@ export interface PublishButtonProps {
   onBlocked?: () => void;
   /** F44: the phone's save line, drawn as the first plain line of the state menu. */
   note?: string;
+  /** Feature 003: the live page is behind the draft — `Republish` leads, with the reason. */
+  ahead?: boolean;
   /** F44: the phone's row — the state trigger is a 44px dot button; Publish keeps its word. */
   compact?: boolean;
 }
@@ -34,6 +37,7 @@ function itemsFor(
   publishing: Publishing,
   blocked: boolean,
   onBlocked: (() => void) | undefined,
+  ahead: boolean,
 ): MenuItem[] {
   const { publication } = publishing;
   const go = (fn: () => void) => gate(blocked, onBlocked, fn);
@@ -43,9 +47,11 @@ function itemsFor(
       { label: "Unpublish", onSelect: go(() => publishing.ask("unpublish")) },
     ];
   }
+  const view: MenuItem[] =
+    publication.url === null ? [] : [{ label: "View page", href: publication.url }];
+  const republish: MenuItem = { label: REPUBLISH, onSelect: go(publishing.publish) };
   return [
-    ...(publication.url === null ? [] : [{ label: "View page", href: publication.url }]),
-    { label: "Republish", onSelect: go(publishing.publish) },
+    ...(ahead ? [republish, ...view] : [...view, republish]),
     { label: "Unpublish", onSelect: go(() => publishing.ask("unpublish")) },
     { label: "Archive", onSelect: go(() => publishing.ask("archive")) },
   ];
@@ -53,7 +59,7 @@ function itemsFor(
 
 /** Publish for a draft; the state menu otherwise. Inert, not disabled, while a call runs. */
 export function PublishButton(props: PublishButtonProps) {
-  const { publishing, blocked = false, onBlocked, note, compact = false } = props;
+  const { publishing, blocked = false, onBlocked, note, ahead = false, compact = false } = props;
   const { publication, busy } = publishing;
   if (publication.state === "draft") {
     return (
@@ -70,9 +76,10 @@ export function PublishButton(props: PublishButtonProps) {
   return (
     <PublishMenu
       state={publication.state}
-      items={itemsFor(publishing, blocked, onBlocked)}
+      items={itemsFor(publishing, blocked, onBlocked, ahead)}
       busy={busy}
       note={note}
+      ahead={ahead}
       compact={compact}
     />
   );

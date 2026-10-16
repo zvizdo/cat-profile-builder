@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublishActionResult } from "@/app/actions/_lib/publishing";
 import type { ProfileDocument } from "@/core/profile/schema";
 import { Builder } from "@/ui/builder/Builder";
-import type { Publication } from "@/ui/builder/use-publishing";
+import { PublishButton } from "@/ui/builder/PublishButton";
+import { AHEAD_NOTE, UP_TO_DATE } from "@/ui/builder/publish-strings";
+import { Topbar } from "@/ui/builder/Topbar";
+import type { Publication, Publishing } from "@/ui/builder/use-publishing";
 import { BIO, DOC, HERO } from "./canvas-fixtures";
 import { CAT } from "./media-fixtures";
 
@@ -475,5 +478,230 @@ describe("the state menu", () => {
     });
     expect(screen.queryByRole("button", { name: "View page" })).toBeNull();
     vi.useRealTimers();
+  });
+});
+
+// Feature 003 (contracts/topbar-menu-card.md): when the live page is behind the draft the
+// trigger says `Republish` with a clay dot, the menu opens with the reason and leads with
+// `Republish`, and a polite live region says the change once. Rendered straight on the
+// component: the hook that supplies `ahead` comes later.
+describe("the draft-ahead states (feature 003)", () => {
+  const PAGE: Publication = { state: "live", url: URL };
+
+  function stub(publication: Publication, busy = false): Publishing {
+    return {
+      publication,
+      busy,
+      problems: null,
+      refusals: 0,
+      question: null,
+      toast: null,
+      publish: vi.fn(),
+      publishAnyway: vi.fn(),
+      restoreAndPublish: vi.fn(),
+      ask: vi.fn(),
+      keep: vi.fn(),
+      unpublish: vi.fn(),
+      archive: vi.fn(),
+      restore: vi.fn(),
+      undoUnpublish: vi.fn(),
+      dismissProblems: vi.fn(),
+      dismissToast: vi.fn(),
+    };
+  }
+
+  const liveRegion = () => document.querySelector("[aria-live]");
+
+  it("in sync keeps today's words and the blue dot, at both widths, with no note", () => {
+    const { unmount } = render(<PublishButton publishing={stub(PAGE)} ahead={false} />);
+    const trigger = screen.getByRole("button", { name: "Published" });
+    expect(trigger.querySelector("[aria-hidden]")).toHaveClass("bg-blue");
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+    unmount();
+    render(<PublishButton publishing={stub(PAGE)} ahead={false} compact />);
+    expect(screen.getByRole("button", { name: "Live" })).toBeInTheDocument();
+  });
+
+  it("ahead: the trigger says Republish at desktop and phone width, with a clay aria-hidden dot", () => {
+    const { unmount } = render(<PublishButton publishing={stub(PAGE)} ahead />);
+    for (const compact of [false, true]) {
+      if (compact) render(<PublishButton publishing={stub(PAGE)} ahead compact />);
+      const trigger = screen.getByRole("button", { name: "Republish" });
+      const dot = trigger.querySelector("[aria-hidden]");
+      expect(dot).toHaveAttribute("aria-hidden", "true");
+      expect(dot).toHaveClass("bg-clay", "size-6", "rounded-pill");
+      expect(dot).not.toHaveClass("bg-blue");
+      expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+      if (!compact) unmount();
+    }
+  });
+
+  it("draft, archived and unknown show no Republish and no clay dot", () => {
+    const { unmount } = render(
+      <PublishButton publishing={stub({ state: "draft", url: null })} ahead />,
+    );
+    expect(screen.getByRole("button", { name: "Publish" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Republish" })).toBeNull();
+    unmount();
+    const archived = render(
+      <PublishButton publishing={stub({ state: "archived", url: URL })} ahead />,
+    );
+    const trigger = screen.getByRole("button", { name: "Archived" });
+    expect(trigger.querySelector("[aria-hidden]")).toHaveClass("bg-meta");
+    expect(trigger.querySelector("[aria-hidden]")).not.toHaveClass("bg-clay");
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+    archived.unmount();
+    // `unknown` reaches the component as ahead={false}: identical to in sync.
+    render(<PublishButton publishing={stub(PAGE)} ahead={false} />);
+    expect(screen.queryByRole("button", { name: "Republish" })).toBeNull();
+  });
+
+  it("the trigger is described by a hidden element holding the note only while ahead", () => {
+    const { rerender } = render(<PublishButton publishing={stub(PAGE)} ahead />);
+    const trigger = screen.getByRole("button", { name: "Republish" });
+    const id = trigger.getAttribute("aria-describedby");
+    expect(id).not.toBeNull();
+    const described = document.getElementById(id ?? "");
+    expect(described).toHaveTextContent(AHEAD_NOTE);
+    expect(described).toHaveClass("sr-only");
+    expect(trigger).toHaveAccessibleDescription(AHEAD_NOTE);
+    rerender(<PublishButton publishing={stub(PAGE)} ahead={false} />);
+    expect(screen.getByRole("button", { name: "Published" })).not.toHaveAttribute(
+      "aria-describedby",
+    );
+  });
+
+  it("the live region is polite with no role, empty on first paint, speaks on change and not on a quiet rerender", () => {
+    const { rerender } = render(<PublishButton publishing={stub(PAGE)} ahead={false} />);
+    const region = liveRegion();
+    expect(region).toHaveAttribute("aria-live", "polite");
+    expect(region).not.toHaveAttribute("role");
+    expect(region).toHaveTextContent("");
+    rerender(<PublishButton publishing={stub(PAGE)} ahead={false} />);
+    expect(liveRegion()).toHaveTextContent("");
+    rerender(<PublishButton publishing={stub(PAGE)} ahead />);
+    expect(liveRegion()).toHaveTextContent(AHEAD_NOTE);
+    rerender(<PublishButton publishing={stub(PAGE)} ahead />);
+    expect(liveRegion()).toHaveTextContent(AHEAD_NOTE);
+    rerender(<PublishButton publishing={stub(PAGE)} ahead={false} />);
+    expect(liveRegion()).toHaveTextContent(UP_TO_DATE);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("the live region is empty on first paint even when the page starts ahead", () => {
+    render(<PublishButton publishing={stub(PAGE)} ahead />);
+    expect(liveRegion()).toHaveTextContent("");
+  });
+
+  it("the Topbar keeps exactly one role=status with the ahead button in it", () => {
+    render(
+      <Topbar
+        profileId="abcdefgh"
+        name="Charlotte"
+        save={{ status: "saved", savedAt: "2026-09-11T12:00:08.000Z" }}
+        now="2026-09-11T12:00:10.000Z"
+        canUndo
+        canRedo={false}
+        onUndo={vi.fn()}
+        onRedo={vi.fn()}
+        publish={<PublishButton publishing={stub(PAGE)} ahead />}
+      />,
+    );
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Republish" })).toBeInTheDocument();
+  });
+
+  it("opening the menu publishes nothing; ahead it opens with the note, then Republish, View page, Unpublish, Archive", async () => {
+    const user = userEvent.setup();
+    const publishing = stub(PAGE);
+    render(<PublishButton publishing={publishing} ahead />);
+    await user.click(screen.getByRole("button", { name: "Republish" }));
+    expect(publishing.publish).not.toHaveBeenCalled();
+    const menu = screen.getByRole("menu", { name: "Published" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Republish",
+      "View page",
+      "Unpublish",
+      "Archive",
+    ]);
+    expect(items[0]).toHaveFocus();
+    const note = screen.getByText(AHEAD_NOTE, { selector: "p" });
+    expect(menu.parentElement).toContainElement(note);
+    expect(menu).not.toContainElement(note);
+    expect(note.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.keyboard("{Enter}");
+    expect(publishing.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("in sync the menu has no note and keeps today's order", async () => {
+    const user = userEvent.setup();
+    render(<PublishButton publishing={stub(PAGE)} ahead={false} />);
+    await user.click(screen.getByRole("button", { name: "Published" }));
+    expect(screen.queryByText(AHEAD_NOTE, { selector: "p" })).toBeNull();
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "View page",
+      "Republish",
+      "Unpublish",
+      "Archive",
+    ]);
+  });
+
+  it("an archived menu is unchanged even if told ahead", async () => {
+    const user = userEvent.setup();
+    render(<PublishButton publishing={stub({ state: "archived", url: URL })} ahead />);
+    await user.click(screen.getByRole("button", { name: "Archived" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Restore",
+      "Unpublish",
+    ]);
+    expect(screen.queryByText(AHEAD_NOTE, { selector: "p" })).toBeNull();
+  });
+
+  it("with the phone's note too, the ahead note comes first and the save line below it", async () => {
+    const user = userEvent.setup();
+    render(<PublishButton publishing={stub(PAGE)} ahead compact note="Draft saved 2s ago" />);
+    await user.click(screen.getByRole("button", { name: "Republish" }));
+    const ahead = screen.getByText(AHEAD_NOTE, { selector: "p" });
+    const save = screen.getByText("Draft saved 2s ago");
+    expect(ahead.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("menu", { name: "Live" })).toBeInTheDocument();
+  });
+
+  it("keyboard: Enter and Space open, arrows and Home/End walk, Escape and Tab return focus", async () => {
+    const user = userEvent.setup();
+    render(<PublishButton publishing={stub(PAGE)} ahead />);
+    const trigger = screen.getByRole("button", { name: "Republish" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const items = screen.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(items[1]).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(items[3]).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(items[3]).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveFocus();
+    await user.keyboard(" ");
+    expect(screen.getAllByRole("menuitem")[0]).toHaveFocus();
+    await user.keyboard("{Tab}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("while the helper is working Republish is refused with onBlocked and publishes nothing", async () => {
+    const user = userEvent.setup();
+    const publishing = stub(PAGE);
+    const onBlocked = vi.fn();
+    render(<PublishButton publishing={publishing} ahead blocked onBlocked={onBlocked} />);
+    await user.click(screen.getByRole("button", { name: "Republish" }));
+    await user.click(screen.getByRole("menuitem", { name: "Republish" }));
+    expect(onBlocked).toHaveBeenCalledTimes(1);
+    expect(publishing.publish).not.toHaveBeenCalled();
   });
 });

@@ -2,10 +2,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { ProfileState } from "@/core/ports";
 import { Button } from "@/ui/shared/Button";
+import { AheadAnnouncer, AheadDescription, MenuNotes } from "./PublishAheadNote";
+import { REPUBLISH } from "./publish-strings";
 
-// The state of a published cat in the topbar (hi-fi 3a): `Published` with a 6px blue dot, or
-// `Archived` with a quiet one, opening a small menu of the ways on. A real menu: arrow
-// keys walk the items, Escape closes and hands focus back, a click elsewhere closes.
+// The published cat's topbar state (hi-fi 3a): a word and a 6px dot opening a real menu.
 
 /** One way on. `href` items open the page in a new tab; the rest run their action. */
 export interface MenuItem {
@@ -23,6 +23,11 @@ export interface PublishMenuProps {
    * which its bar has no room to draw beside the name. Never an item. */
   note?: string;
   /**
+   * Feature 003: the live page is behind the draft: `Republish` with a clay dot, and the
+   * menu opens with the reason. Ignored for an archived cat.
+   */
+  ahead?: boolean;
+  /**
    * F44: the phone's trigger, which keeps the cat's name the bar's width. F55 item 7
    * amends F44's dot-only square: a first-timer cannot read a lone dot, so the dot
    * keeps one short word beside it — `● Live` / `● Archived` — which still fits 390px
@@ -31,15 +36,10 @@ export interface PublishMenuProps {
   compact?: boolean;
 }
 
-const LABEL: Record<PublishMenuProps["state"], string> = {
-  live: "Published",
-  archived: "Archived",
-};
-
-/** The phone's shorter word (F55): the list already says `Live`, so the bar does too. */
-const COMPACT_LABEL: Record<PublishMenuProps["state"], string> = {
-  live: "Live",
-  archived: "Archived",
+/** Per state: the desktop word, the phone's shorter one (F55: the list already says `Live`), the dot. */
+const TRIGGER: Record<PublishMenuProps["state"], { full: string; short: string; dot: string }> = {
+  live: { full: "Published", short: "Live", dot: "bg-blue" },
+  archived: { full: "Archived", short: "Archived", dot: "bg-meta" },
 };
 
 const ITEM_CLASSES =
@@ -60,6 +60,7 @@ function useCloseOnOutside(open: boolean, close: () => void, root: HTMLElement |
 }
 
 interface ItemsProps extends Pick<PublishMenuProps, "note"> {
+  ahead: boolean;
   id: string;
   label: string;
   items: MenuItem[];
@@ -103,7 +104,7 @@ function Item({ item, onClose }: { item: MenuItem; onClose: ItemsProps["onClose"
 // focus back to the trigger. The list is focusable itself only so the keys it handles
 // have somewhere to land (a11y rule). The note, when there is one, sits in the popover
 // above the `menu` — outside it, so the menu's children stay items alone.
-function Items({ id, label, items, note, onClose }: ItemsProps) {
+function Items({ id, label, items, ahead, note, onClose }: ItemsProps) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>(ITEM_SELECTOR)?.focus();
@@ -128,11 +129,7 @@ function Items({ id, label, items, note, onClose }: ItemsProps) {
   };
   return (
     <div className="enter-panel absolute top-full right-0 z-10 mt-8 flex min-w-[200px] flex-col gap-4 rounded-panel border border-line-panel bg-card p-8 shadow-lifted">
-      {note === undefined ? null : (
-        <p className="border-b border-line-panel px-12 pt-4 pb-8 font-label text-mono-label tracking-normal text-meta">
-          {note}
-        </p>
-      )}
+      <MenuNotes ahead={ahead} note={note} />
       <div
         ref={ref}
         id={id}
@@ -151,7 +148,14 @@ function Items({ id, label, items, note, onClose }: ItemsProps) {
 }
 
 /** The menu trigger and, while open, the items; `View page` is a link, the rest buttons. */
-export function PublishMenu({ state, items, busy, note, compact = false }: PublishMenuProps) {
+export function PublishMenu({
+  state,
+  items,
+  busy,
+  note,
+  ahead: aheadProp = false,
+  compact = false,
+}: PublishMenuProps) {
   const [open, setOpen] = useState(false);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -161,7 +165,9 @@ export function PublishMenu({ state, items, busy, note, compact = false }: Publi
     if (refocus) triggerRef.current?.focus();
   };
   useCloseOnOutside(open, () => setOpen(false), root);
-  const label = compact ? COMPACT_LABEL[state] : LABEL[state];
+  const ahead = aheadProp && state === "live";
+  const describedBy = useId();
+  const label = compact ? TRIGGER[state].short : TRIGGER[state].full;
 
   return (
     <div ref={setRoot} className="relative">
@@ -172,17 +178,22 @@ export function PublishMenu({ state, items, busy, note, compact = false }: Publi
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
+        aria-describedby={ahead ? describedBy : undefined}
         aria-disabled={busy}
         className={`gap-8 aria-disabled:opacity-50 ${compact ? "shrink-0" : ""}`}
         onClick={busy ? undefined : () => setOpen((was) => !was)}
       >
         <span
           aria-hidden="true"
-          className={`size-6 rounded-pill ${state === "live" ? "bg-blue" : "bg-meta"}`}
+          className={`size-6 rounded-pill ${ahead ? "bg-clay" : TRIGGER[state].dot}`}
         />
-        {label}
+        {ahead ? REPUBLISH : label}
       </Button>
-      {open ? <Items id={menuId} label={label} items={items} note={note} onClose={close} /> : null}
+      <AheadDescription id={describedBy} ahead={ahead} />
+      <AheadAnnouncer ahead={ahead} />
+      {open ? (
+        <Items id={menuId} label={label} items={items} ahead={ahead} note={note} onClose={close} />
+      ) : null}
     </div>
   );
 }
