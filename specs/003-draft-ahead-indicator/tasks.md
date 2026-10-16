@@ -155,24 +155,24 @@ so they run in order, not in parallel. Build the "live" side of every case with 
 exactly as `publish` does (research R7), using `tests/unit/core/profile/builders.ts` and
 `tests/unit/core/media/builders.ts`.
 
-- [ ] **T012** `[TDD]` RED: content part and bookkeeping
+- [x] **T012** `[TDD]` RED: content part and bookkeeping
   - **Needs**: T006 and T009 (the live side is built with `buildPublished`).
   - **Files**: `tests/unit/core/profile/sync-state.test.ts`
   - **RED cases**: later `updatedAt` only (save with no change, FR-020) → `in_sync`; different `publishedAt` only → `in_sync`; different `slug` only → `in_sync`; change then change back to exactly what is live (undo, FR-005) → `in_sync`; each of bio text, block order, add a block, remove a block, theme preset, theme warmth, theme contrast, name, age, sex, tagline, a caption → `ahead`; `judgeSync` does not mutate `draft`, `live` or `assets`.
   - **Must fail because**: `judgeSync` is not exported yet (`is not a function`). Run it, paste.
 
-- [ ] **T013** `[TDD]` GREEN: content comparison and equality
+- [x] **T013** `[TDD]` GREEN: content comparison and equality
   - **Files**: `src/core/profile/sync-state.ts`
   - **Do**: add `judgeSync({ draft, assets, live, urls })`. Content step only: compare the draft without `updatedAt` against `live` without `updatedAt`, `publishedAt`, `slug`, `media`, using a private structural equality (key order ignored, array order kept, `undefined` equals a missing key). Content differs → `ahead`. Content equal → return `in_sync` for now (T015 completes it).
   - **Verify**: T012 green.
 
-- [ ] **T014** `[TDD]` RED: media part and the equality function's edge cases
+- [x] **T014** `[TDD]` RED: media part and the equality function's edge cases
   - **Files**: `tests/unit/core/profile/sync-state.test.ts`
   - **RED cases (equality, research R1)**: manifest entries with keys in another order → `in_sync`; an optional `poster` or `durationSeconds` that is `undefined` on one side and missing on the other → `in_sync`; an **extra manifest key on the live side** → `ahead`; an **extra key on the built side** → `ahead` (key sets compared, not only shared entries); arrays of different order in a block → `ahead`.
   - **RED cases (media)**: focal point changed, alt text changed, a video's trim (new `web` rev in `src` and new `durationSeconds`), a replaced or enhanced photo (the block now names another id), a poster that appears → each `ahead`; a photo record edited but used by no block → `in_sync` (FR-004); the same photo edited and then edited back to the live values → `in_sync`; legacy `https://…/profiles/…` `src` naming the same pid, mid, kind and rev → `in_sync`; the same legacy URL with another rev → `ahead`; if T004 found real pre-F23 manifests, one fixture shaped like them.
   - **Must fail because**: `judgeSync` returns `in_sync` for every content-equal case, so the `ahead` cases assert-fail.
 
-- [ ] **T015** `[TDD]` GREEN: media comparison
+- [x] **T015** `[TDD]` GREEN: media comparison
   - **Files**: `src/core/profile/sync-state.ts`
   - **Do**: when content is equal, `resolveManifest(draft, assets, urls)` (`src/core/media/manifest.ts:28`) then `buildPublished(draft, manifest, live.publishedAt)`; core may import `core/media` (ESLint on `src/core/**` restricts only framework packages, and `readiness.ts` already imports `../media/schema`); compare the manifest with `live.media` by key set and entry, reducing `src` and `poster` to file identity (`fileKey`: the path from `/profiles/` on). Build errors are T017's. Keep every function under 50 lines and complexity under 10.
   - **Verify**: T014 green.
