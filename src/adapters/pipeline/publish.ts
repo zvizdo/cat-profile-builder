@@ -2,11 +2,12 @@ import "server-only";
 import { z } from "zod";
 import type { Config } from "@/adapters/config";
 import type { Container } from "@/adapters/container";
-import { NotFoundError, parseOrThrow } from "@/core/errors";
+import { NotFoundError } from "@/core/errors";
 import { resolveManifest } from "@/core/media/manifest";
 import { loadProfile, loadPublished } from "@/core/profile/migrations";
+import { buildPublished } from "@/core/profile/published-assembly";
 import { checkReadiness } from "@/core/profile/readiness";
-import { ProfileIdSchema, PublishedDocumentSchema } from "@/core/profile/schema";
+import { ProfileIdSchema } from "@/core/profile/schema";
 import { publicAddress, slugify } from "@/core/profile/slug";
 import { readAssets } from "./read-assets";
 
@@ -62,7 +63,7 @@ export async function publish(deps: PublishDeps, input: PublishInput): Promise<P
   const slug = slugify(doc.name);
   const media = resolveManifest(doc, assets, deps.mediaStore);
   const publishedAt = deps.clock.now().toISOString();
-  const published = parseOrThrow(PublishedDocumentSchema, { ...doc, publishedAt, slug, media });
+  const published = buildPublished(doc, media, publishedAt);
   await deps.profileStore.writePublished(pid, published);
   deps.logger.info({ pid, slug }, "published");
   return { published: true, url: publicUrl(deps, slug, pid), warnings };

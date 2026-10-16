@@ -124,7 +124,7 @@ refactor) touch different files from T012 to T019 and may run beside them.
 
 ### Core: the shared page assembly and the `publish` refactor
 
-- [ ] **T007** Safety net for the refactor: record the publish tests green, unedited
+- [x] **T007** Safety net for the refactor: record the publish tests green, unedited
   - **Files**: none (read only): `tests/unit/adapters/pipeline/publish.test.ts`, `tests/contract/publishing.test.ts`, `tests/contract/server-boundary.publishing.test.ts`
   - **Do**: run those three files now and paste the result. Note `git diff --stat tests/` is empty for them.
   - **Rule for T010**: these three files must stay green and **unedited** through the refactor. If one must change, stop and ask.
@@ -139,7 +139,7 @@ refactor) touch different files from T012 to T019 and may run beside them.
   - **Do**: signature from `data-model.md`; body is `parseOrThrow(PublishedDocumentSchema, { ...doc, publishedAt, slug: slugify(doc.name), media })`. Copy the exact error type `publish` raises today.
   - **Verify**: T008 green; core coverage for the file 100 %.
 
-- [ ] **T010** `publish.ts` calls `buildPublished` (behaviour unchanged)
+- [x] **T010** `publish.ts` calls `buildPublished` (behaviour unchanged)
   - **Files**: `src/adapters/pipeline/publish.ts` (the assembly line, 65, and nothing else)
   - **Do**: replace the inline `parseOrThrow(PublishedDocumentSchema, { ...doc, publishedAt, slug, media })` with a call to `buildPublished`. `slug` (line 62) stays: the log line and `publicUrl` still use it. Nothing else in the file moves.
   - **Verify**: the three files from T007 are green with no edit (`git diff -- tests/unit/adapters/pipeline/publish.test.ts tests/contract/publishing.test.ts tests/contract/server-boundary.publishing.test.ts` is empty). `git diff src/adapters/pipeline/publish.ts` shows only the assembly lines.
