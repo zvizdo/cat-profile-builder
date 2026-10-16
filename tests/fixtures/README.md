@@ -26,6 +26,7 @@ cd tests/fixtures && shasum -a 256 -c CHECKSUMS.sha256
 | `not-a-video.mp4` | generated | sharp creates a 4x4 solid-colour PNG, saved with a `.mp4` extension — the "wrong file type" fixture. |
 | `maximal-document.json` | hand-written | see below. |
 | `maximal-asset-photo.json`, `maximal-asset-video.json` | hand-written | see below. |
+| `published-pre-feature.json` | hand-written | A live page of today's shape, written by hand as a literal (a stored `published.json` from before the draft-ahead indicator; that feature adds no field). Its draft is the same file without `publishedAt`, `slug` and `media`. Used by the sync check test to prove an existing live cat needs no migration (FR-016). |
 
 ## Rotation: why it's a two-pass recipe
 

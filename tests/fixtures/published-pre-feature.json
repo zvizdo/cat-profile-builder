@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "kx3f7q2m",
+  "name": "Charlotte",
+  "age": "3 years",
+  "sex": "female",
+  "theme": { "preset": "paper", "warmth": 0.5, "contrast": 0.5 },
+  "updatedAt": "2026-09-10T18:30:00.000Z",
+  "blocks": [
+    { "id": "blockaaaaaaa", "type": "hero", "mediaId": "media2aa" },
+    {
+      "id": "blockaaaaaab",
+      "type": "bio",
+      "content": { "paragraphs": [{ "runs": [{ "text": "She purrs at the kettle." }] }] }
+    }
+  ],
+  "publishedAt": "2026-09-11T09:00:00.000Z",
+  "slug": "charlotte",
+  "media": {
+    "media2aa": {
+      "kind": "photo",
+      "src": "https://cdn.test/profiles/kx3f7q2m/media/media2aa/clean.a1b2c3d4e5.jpg",
+      "alt": "Charlotte on a windowsill.",
+      "focal": { "x": 50, "y": 50 },
+      "width": 2560,
+      "height": 1920
+    }
+  }
+}

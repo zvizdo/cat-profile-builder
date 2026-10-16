@@ -203,7 +203,7 @@ exactly as `publish` does (research R7), using `tests/unit/core/profile/builders
 
 ### Adapter: the check that reads the stores
 
-- [ ] **T021** `[TDD]` RED: `checkSync` and `judgeLive` (also proves US2's edit kinds and FR-016)
+- [x] **T021** `[TDD]` RED: `checkSync` and `judgeLive` (also proves US2's edit kinds and FR-016)
   - **Needs**: T010 (it runs the refactored `publish`), T017 (it calls the finished `judgeSync`) and T020 cleared.
   - **Files**: `tests/unit/adapters/pipeline/draft-sync.test.ts` (new; uses `pipelineDeps()` from `tests/unit/adapters/pipeline/helpers.ts`)
   - **RED cases**:
@@ -217,7 +217,7 @@ exactly as `publish` does (research R7), using `tests/unit/core/profile/builders
     - `judgeLive(deps, draft, assets, live | null)` returns `not_live` when `live` is null and the same answer as `checkSync` otherwise.
   - **Must fail because**: `src/adapters/pipeline/draft-sync.ts` does not exist.
 
-- [ ] **T022** `[TDD]` GREEN: `draft-sync.ts` (single cat)
+- [x] **T022** `[TDD]` GREEN: `draft-sync.ts` (single cat)
   - **Files**: `src/adapters/pipeline/draft-sync.ts` (new)
   - **Do**: `SyncDeps = Pick<Container, "profileStore" | "mediaStore" | "logger">`; `judgeLive` and `checkSync(deps, pid)` as in `data-model.md`. Reads in the same order as `publish.ts:54-69` (draft via `loadProfile`, assets via `readAssets`, live via `loadPublished`); no rules here, only core calls. Catch only the typed corrupt-document case and log it; everything else propagates. `checkAllSync` is T048.
   - **Verify**: T021 green.
