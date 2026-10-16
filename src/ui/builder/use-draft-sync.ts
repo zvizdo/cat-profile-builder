@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ProfileDocument } from "@/core/profile/schema";
+import type { SyncCheck, SyncState } from "@/core/profile/sync-state";
+import { fetchSync } from "./sync-client";
+import type { SaveState } from "./use-document";
+
+// Whether the live page is behind the draft (feature 003, research R3; FR-012, FR-013,
+// FR-015). It asks the server only after the draft has been saved, after a restore, or
+// after an edit made during a publish; never on a timer, never while typing. One request
+// is in flight at a time: a newer question aborts the older one, and an answer counts only
+// if it belongs to the latest question. A question that fails is `unknown` (today's look)
+// and says nothing, except offline, where the last known value stays.
+
+interface Options {
+  /** The cat's id, for the question. */
+  id: string;
+  /** The session's save state; a new `saved` value is the trigger. */
+  save: SaveState;
+  /** The session's working document. */
+  doc: ProfileDocument;
+  /** Whether the cat is live: only then is there anything to compare. */
+  live: boolean;
+  /** The server's answer from page load; `not_live` reads as `unknown`. */
+  initial: SyncCheck;
+}
+
+/** What the builder needs from the hook. */
+export interface DraftSync {
+  /** The last known answer for a live cat. */
+  sync: SyncState;
+  /** Ask now (after a restore), for the document as it stands. */
+  recheck: () => void;
+  /** The document as it stands this render, to compare with after a publish's flush. */
+  currentDoc: () => ProfileDocument;
+  /**
+   * A publish succeeded and sent `flushed`: drop any older question, then call the page in
+   * sync if the document is still `flushed`, else ask again.
+   */
+  afterPublish: (flushed: ProfileDocument) => void;
+}
+
+/** Keeps the answer to "is the live page behind the draft?" for one cat. */
+export function useDraftSync({ id, save, doc, live, initial }: Options): DraftSync {
+  const [sync, setSync] = useState<SyncState>(initial === "not_live" ? "unknown" : initial);
+  const counter = useRef(0);
+  const controller = useRef<AbortController | null>(null);
+  const latestDoc = useRef(doc);
+  const seenSave = useRef(save);
+  // The document the last save-triggered question (or the page load) was about, so a save
+  // that changes nothing asks nothing.
+  const [opened] = useState(() => JSON.stringify(doc));
+  const asked = useRef<string | null>(null);
+
+  const cancel = useCallback(() => {
+    counter.current += 1;
+    controller.current?.abort();
+  }, []);
+
+  const check = useCallback(() => {
+    cancel();
+    const mine = counter.current;
+    const own = new AbortController();
+    controller.current = own;
+    void fetchSync(id, own.signal).then((answer) => {
+      if (mine !== counter.current) return;
+      setSync((last) => {
+        if (answer === null) return navigator.onLine ? "unknown" : last;
+        return answer === "not_live" ? "unknown" : answer;
+      });
+    });
+  }, [id, cancel]);
+
+  useEffect(() => {
+    latestDoc.current = doc;
+  }, [doc]);
+  useEffect(() => (live ? undefined : cancel()), [live, cancel]);
+  useEffect(() => cancel, [cancel]);
+
+  useEffect(() => {
+    if (save === seenSave.current) return;
+    seenSave.current = save;
+    if (save.status !== "saved" || !live) return;
+    const json = JSON.stringify(doc);
+    if (json === (asked.current ?? opened)) return;
+    asked.current = json;
+    check();
+  }, [save, doc, live, check, opened]);
+
+  const afterPublish = useCallback(
+    (flushed: ProfileDocument) => {
+      cancel();
+      if (latestDoc.current === flushed) setSync("in_sync");
+      else check();
+    },
+    [cancel, check],
+  );
+
+  return { sync, recheck: check, currentDoc: () => latestDoc.current, afterPublish };
+}

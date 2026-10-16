@@ -5,8 +5,10 @@ import type { MediaAsset } from "@/core/media/schema";
 import type { ProfileState } from "@/core/ports";
 import type { ProfileDocument } from "@/core/profile/schema";
 import { checkReadiness, readinessTargets, type ReadinessProblem } from "@/core/profile/readiness";
+import type { SyncCheck } from "@/core/profile/sync-state";
 import { restoreToPassing } from "@/core/profile/theme";
 import type { DocumentSession } from "./use-document";
+import { useDraftSync, type DraftSync } from "./use-draft-sync";
 
 // The publishing state of the builder (FR-056, FR-058, FR-060, FR-031, FR-086, FR-087):
 // where the cat stands, the readiness panel, the one open question, the one toast. Every
@@ -65,6 +67,8 @@ export interface Publishing {
   undoUnpublish: () => void;
   dismissProblems: () => void;
   dismissToast: () => void;
+  /** Feature 003: the cat is live and the draft differs from its page — `Republish` leads. */
+  ahead?: boolean;
 }
 
 /** TOKENS.json `toast.autoDismissMs`: success toasts go away by themselves. */
@@ -75,6 +79,8 @@ interface Options {
   assets: readonly MediaAsset[];
   initial: Publication;
   actions: PublishingActions;
+  /** The server's answer as the page opened (feature 003); `unknown` when not given. */
+  initialSync?: SyncCheck;
 }
 
 // The panel (as a count of refusals, `0` closed), the question and the toast; a success
@@ -95,7 +101,12 @@ function useNotices() {
 type Notices = ReturnType<typeof useNotices>;
 
 // The publish call: the pending draft first, then the action; a refusal opens the panel.
-function usePublishCall(options: Options, notices: Notices, setPublication: SetPublication) {
+function usePublishCall(
+  options: Options,
+  notices: Notices,
+  setPublication: SetPublication,
+  sync: DraftSync,
+) {
   const { session, actions } = options;
   const { setBusy, setQuestion, setRefusals, setToast } = notices;
   const id = session.state.doc.id;
@@ -103,6 +114,7 @@ function usePublishCall(options: Options, notices: Notices, setPublication: SetP
     setBusy(true);
     setQuestion(null);
     const saved = await session.flush();
+    const flushed = sync.currentDoc();
     if (saved !== null && !saved.ok) {
       setToast({ kind: "error", message: saved.message });
     } else {
@@ -111,6 +123,7 @@ function usePublishCall(options: Options, notices: Notices, setPublication: SetP
         setRefusals(0);
         setPublication({ state: "live", url: result.url });
         setToast({ kind: "live", url: result.url });
+        sync.afterPublish(flushed);
       } else if ("problems" in result) {
         setRefusals((count) => count + 1);
       } else {
@@ -118,7 +131,7 @@ function usePublishCall(options: Options, notices: Notices, setPublication: SetP
       }
     }
     setBusy(false);
-  }, [session, actions, id, setBusy, setQuestion, setRefusals, setToast, setPublication]);
+  }, [session, actions, id, setBusy, setQuestion, setRefusals, setToast, setPublication, sync]);
 }
 
 type SetPublication = (next: Publication | ((prior: Publication) => Publication)) => void;
@@ -135,10 +148,12 @@ interface Moves {
   change: Change;
   setPublication: SetPublication;
   setToast: Notices["setToast"];
+  /** A restored cat is live again: ask whether its draft moved on while archived. */
+  recheck: () => void;
 }
 
 // The three moves between states, each one action and the state it leaves behind.
-function movesOf({ id, actions, change, setPublication, setToast }: Moves) {
+function movesOf({ id, actions, change, setPublication, setToast, recheck }: Moves) {
   return {
     unpublish: () =>
       void change(
@@ -159,6 +174,7 @@ function movesOf({ id, actions, change, setPublication, setToast }: Moves) {
         ({ url }) => {
           setPublication({ state: "live", url });
           setToast({ kind: "live", url });
+          recheck();
         },
       ),
   };
@@ -190,13 +206,20 @@ function useLiveProblems(
   }, [refusals, session.state.doc, assets]);
 }
 
+// The draft-ahead answer over the session's own document and save state.
+function useSessionSync(session: DocumentSession, live: boolean, initial: SyncCheck = "unknown") {
+  const { doc, save } = session.state;
+  return useDraftSync({ id: doc.id, save, doc, live, initial });
+}
+
 export function usePublishing(options: Options): Publishing {
   const { session, assets, actions } = options;
   const [publication, setPublication] = useState(options.initial);
   const notices = useNotices();
   const { busy, refusals, setBusy, setQuestion, setToast } = notices;
-  const run = usePublishCall(options, notices, setPublication);
   const id = session.state.doc.id;
+  const sync = useSessionSync(session, publication.state === "live", options.initialSync);
+  const run = usePublishCall(options, notices, setPublication, sync);
   const problems = useLiveProblems(refusals, session, assets);
   const publishAfterEditRef = usePublishAfterEdit(session.state.doc, run);
 
@@ -210,7 +233,8 @@ export function usePublishing(options: Options): Publishing {
   };
 
   return {
-    ...movesOf({ id, actions, change, setPublication, setToast }),
+    ...movesOf({ id, actions, change, setPublication, setToast, recheck: sync.recheck }),
+    ahead: publication.state === "live" && sync.sync === "ahead",
     publication,
     busy,
     problems,

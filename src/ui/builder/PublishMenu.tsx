@@ -190,7 +190,7 @@ export function PublishMenu({
         {ahead ? REPUBLISH : label}
       </Button>
       <AheadDescription id={describedBy} ahead={ahead} />
-      <AheadAnnouncer ahead={ahead} />
+      <AheadAnnouncer ahead={ahead} live={state === "live"} />
       {open ? (
         <Items id={menuId} label={label} items={items} ahead={ahead} note={note} onClose={close} />
       ) : null}

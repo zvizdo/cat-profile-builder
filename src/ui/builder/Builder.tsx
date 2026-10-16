@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import type { AssetView } from "@/adapters/pipeline/asset-view";
 import { archive, publish, restore, unpublish } from "@/app/actions/publishing";
 import type { ProfileDocument, Theme } from "@/core/profile/schema";
+import type { SyncCheck } from "@/core/profile/sync-state";
 import { HelperPanel } from "@/ui/helper/HelperPanel";
 import { useHelper, type Helper } from "@/ui/helper/use-helper";
 import { WorkingBar } from "@/ui/helper/WorkingBar";
@@ -47,6 +48,8 @@ export interface BuilderProps {
   publication: Publication;
   /** The ISO instant the page rendered at, for the save line's first paint. */
   now: string;
+  /** Feature 003: whether the live page is behind the draft as the page opened; optional, `unknown` when absent. */
+  initialSync?: SyncCheck;
 }
 
 /** The four publishing Server Actions, as the shell wires them. */
@@ -57,8 +60,9 @@ function useBuilderPublishing(
   session: DocumentSession,
   assets: readonly AssetView[],
   initial: Publication,
+  initialSync?: SyncCheck,
 ): Publishing {
-  return usePublishing({ session, assets, initial, actions: PUBLISHING_ACTIONS });
+  return usePublishing({ session, assets, initial, initialSync, actions: PUBLISHING_ACTIONS });
 }
 
 interface NoticesProps {
@@ -159,6 +163,7 @@ function FullBuilder({ session, library, publishing, now, helper, follow }: Tree
         publish={
           <PublishButton
             publishing={publishing}
+            ahead={publishing.ahead}
             blocked={working}
             onBlocked={() => session.notice(WAIT_FOR_HELPER)}
           />
@@ -236,10 +241,16 @@ function FullBuilder({ session, library, publishing, now, helper, follow }: Tree
  * `Helper` down to whichever surface renders `HelperPanel` keeps it to the one instance a
  * resize can never remount.
  */
-export function Builder({ document: initial, assets, publication, now }: BuilderProps) {
+export function Builder({
+  document: initial,
+  assets,
+  publication,
+  now,
+  initialSync,
+}: BuilderProps) {
   const library = useMediaLibrary(initial.id, assets);
   const session = useDocument(initial, library.assets);
-  const publishing = useBuilderPublishing(session, library.assets, publication);
+  const publishing = useBuilderPublishing(session, library.assets, publication, initialSync);
   const helper = useHelper({ session, assets: library.assets });
   const surface = useSurface();
   const { state } = session;

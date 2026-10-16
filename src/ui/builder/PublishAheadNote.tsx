@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { AHEAD_NOTE, UP_TO_DATE } from "./publish-strings";
 
 // The words of the draft-ahead state (feature 003, contracts/topbar-menu-card.md), kept
@@ -21,16 +21,16 @@ export function AheadDescription({ id, ahead }: { id: string; ahead: boolean }) 
 /**
  * A visually hidden polite live region (no `role`: the topbar's save line stays the one
  * status). It is empty on first paint and fills only when `ahead` changes — the ahead
- * sentence when it turns true, the up-to-date one when it turns false.
+ * sentence when it turns true, the up-to-date one when it turns false. It stays silent when the
+ * change is only that the cat is no longer `live` (archived or unpublished).
  */
-export function AheadAnnouncer({ ahead }: { ahead: boolean }) {
+export function AheadAnnouncer({ ahead, live = true }: { ahead: boolean; live?: boolean }) {
   const [said, setSaid] = useState("");
-  const before = useRef(ahead);
-  useEffect(() => {
-    if (before.current === ahead) return;
-    before.current = ahead;
-    setSaid(ahead ? AHEAD_NOTE : UP_TO_DATE);
-  }, [ahead]);
+  const [before, setBefore] = useState(ahead);
+  if (before !== ahead) {
+    setBefore(ahead);
+    if (live) setSaid(ahead ? AHEAD_NOTE : UP_TO_DATE);
+  }
   return (
     <span aria-live="polite" className="sr-only">
       {said}

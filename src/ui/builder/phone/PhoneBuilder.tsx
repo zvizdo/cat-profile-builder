@@ -76,6 +76,7 @@ function PhoneTop({ session, publishing, now, working }: BarProps) {
       publish={
         <PublishButton
           publishing={publishing}
+          ahead={publishing.ahead}
           blocked={working}
           onBlocked={() => session.notice(WAIT_FOR_HELPER)}
           note={note}
