@@ -424,7 +424,7 @@ after the list has painted, without slowing the list.
 
 ### Speed (SC-005)
 
-- [ ] **T055** `[US3]` The speed check, both sets
+- [x] **T055** `[US3]` The speed check, both sets
   - **Files**: none (measurement; scratch `DATA_DIR`)
   - **Do**: follow quickstart "Speed check" exactly. Seed with `pnpm seed --published 50` (`scripts/seed.ts`, the `seed` script exists) into a scratch `DATA_DIR`; production build; then the **seeded set** and the **heavy set** (5 of the 50 cats given 12 photos each, `FIELD_LIMITS.galleryPhotos`). The heavy set is a **manual step** through the builder's upload: `scripts/seed.ts` gives each cat at most 3 photos (`photosFor(i, 1 + (i % 3))`) and has no option for more. For each set, 10 runs before the change and 10 after of `/builder` with `curl -s -o /dev/null -H "cookie: …" -w '%{time_starttransfer} %{time_total}\n'`; report the median and the worst. Also record the **single-check latency** (plan budget: p95 at most 1 s on the production store): 10 timed requests to `GET /api/profiles/{id}/sync` for one live cat with the same cookie, median and worst (with 10 samples the worst stands in for the p95; say so). Also record the time from navigation to the first chip in a Playwright run on the same set (planning target 3 s), and once on the dev deployment to see the real store (needs the maintainer's yes before touching a deployment).
   - **Pass**: after minus before is at most 1 s (expected about 0). **Before** numbers need the change off: use `git stash` only with the maintainer's yes, or measure `main` in a second checkout.
