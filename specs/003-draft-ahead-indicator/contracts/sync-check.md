@@ -34,6 +34,7 @@ headers asked for).
 | Bad id | 400 | `{ error: { code: "invalid", message } }` |
 | No cat with that id | 404 | `{ error: { code: "not_found", message } }` |
 | Store failure or anything unexpected | 500 | `{ error: { code: "internal", message: INTERNAL_MESSAGE } }`, detail only in the log |
+| Browser goes away (`request.signal` aborted) | 499 | Empty; logged at `debug`, not as an error |
 
 Reads performed (for cost reasoning): `readDraft`, `readPublished`, `listMedia` and one
 `readAsset` per photo record. Writes performed: none.
@@ -50,7 +51,7 @@ Reads performed (for cost reasoning): `readDraft`, `readPublished`, `listMedia` 
 | One cat's documents are corrupt | That cat is `"unknown"` (typed `ProfileInvalidError`, `warn` log); `200` for all |
 | A cat vanishes between the listing and its check | Left out of `states`, like `not_live`; `200` for the rest |
 | Store outage on any cat | The whole request fails: `500` shared error body, no partial answer, the browser shows no chips. Only the narrow typed case above is caught |
-| Browser goes away | `request.signal` is passed to `checkAllSync`; no new cat is started once it aborts, and the request fails (never a partial `200`) |
+| Browser goes away | `request.signal` is passed to `checkAllSync`; no new cat is started once it aborts, and the request answers `499` with an empty body, logged at `debug` (never a partial `200`) |
 | No session | 401, shared error body |
 | `list()` itself fails | 500, shared error body |
 
