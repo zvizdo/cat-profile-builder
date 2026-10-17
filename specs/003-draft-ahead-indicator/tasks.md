@@ -475,10 +475,10 @@ after the list has painted, without slowing the list.
   - **Files**: `git status`, `specs/003-draft-ahead-indicator/checklists/requirements.md`
   - **Do**: confirm no file outside the plan's Project Structure changed except where this document names it (`Topbar.tsx` for T039 step 3; `rich-text.ts` for T019; `tests/fixtures/published-pre-feature.json` and its README row for T021; the two `pages.test.tsx` mocks for T025; `read-assets.ts` and its new test for T056 and T057); confirm the checklist file is byte-identical to what the maintainer left; confirm `CLAUDE.md` is untouched.
 
-- [ ] **T065** `/speckit-analyze`
+- [x] **T065** `/speckit-analyze`
   - **Do**: run it; fix every CRITICAL finding in the spec, plan or tasks (never reinterpret it away).
 
-- [ ] **T066** `/speckit-converge`
+- [x] **T066** `/speckit-converge`
   - **Do**: run it; the feature is done when it says nothing is left unbuilt, not when every box here is ticked. Any task it appends is done before reporting complete.
 
 ---
