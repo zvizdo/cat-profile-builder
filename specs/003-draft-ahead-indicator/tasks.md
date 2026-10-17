@@ -330,6 +330,7 @@ both edit `tests/component/builder/PublishButton.test.tsx`.
   - **Files**: `src/ui/builder/PublishMenu.tsx`, `src/ui/builder/publish-strings.ts`, `tests/component/builder/PublishButton.test.tsx`, `tests/unit/ui/publish-strings.test.ts`, and the contract `specs/003-draft-ahead-indicator/contracts/topbar-menu-card.md` (only with the maintainer's word)
   - **Applies only if** steps 1 to 3 of T039 all failed. If one fit, mark this task "not needed" and write which step fit.
   - **Do (after the maintainer says yes, not before)**: show the maintainer the 360 px measurement and ask once. If yes: change the phone label to `Update` (desktop stays `Republish`), keep the clay dot, keep the description and the live region text unchanged; update the compact-ahead assertion in T031's test and the contract row in `contracts/topbar-menu-card.md` only with the maintainer's word. If no, stop and report; do not ship a label that does not fit.
+  - **Result (2026-10-16)**: not needed. T039 step 1 (as designed) fit at 360 px: Republish spans 233.4 to 344 px, 44 px tall, 16 px to spare. "Update" was not shipped.
 
 - [x] **T041** `[UI] [US1]` Live check of US1
   - **Files**: none
@@ -439,6 +440,7 @@ after the list has painted, without slowing the list.
   - **Files**: `src/adapters/pipeline/read-assets.ts`
   - **Do**: `Promise.all` over the records, same order, same skip-and-log rule, store failures still propagate. Re-measure as in T055 and paste the new marker arrival time. If still over 3 s, stop and raise it with the maintainer with the numbers (first paint and SC-005 are not at risk either way).
   - **Verify**: T056 green; publish tests and every other test that reads assets stay green.
+  - **Result for T056 and T057 (2026-10-16)**: not needed on local evidence only. T055 marker arrival on the local store: median 0.25 s, worst 0.27 s (target 3 s). The dev-deployment (real store) run was not done; it needs the maintainer's yes, and these two tasks come back if that run is over 3 s.
 
 - [ ] **T058** `[REVIEW]` **Checkpoint 4: list speed numbers**
   - **Files**: the T055 table
@@ -459,9 +461,10 @@ after the list has painted, without slowing the list.
 - [ ] **T061** `[REVIEW]` Performance review
   - **Scope**: T055 and T058 numbers; the contract guard from T049; the concurrency cap of 6; no new work on the preview page or `generateMetadata` (T025, T036); SC-005.
 
-- [x] **T062** Run the whole quickstart once more, end to end
+- [ ] **T062** Run the whole quickstart once more, end to end
   - **Files**: none
   - **Do**: scenarios 1 to 23 of `quickstart.md` on the final build, 1440 px and 390 px, scenario 20 at 360 px. Include scenario 13 (offline) and scenario 14 (damage `published.json` under `DATA_DIR`, then put it back). Report any scenario that was skipped and why.
+  - **Result (2026-10-16)**: every scenario run passed. Left unticked because of gaps: at 390 px only scenarios 1 to 5, 16 and 20 (360 px) were run; scenario 9 was skipped (the UI cannot send an empty description); the trim half of 7 was not run; no real screen reader for 15 and 19.
 
 - [ ] **T063** Pre-merge gates and coverage
   - **Files**: none
