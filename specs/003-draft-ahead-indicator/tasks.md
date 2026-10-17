@@ -404,21 +404,21 @@ after the list has painted, without slowing the list.
 
 ### List UI
 
-- [ ] **T051** `[TDD] [UI] [US3]` RED: chip and list hook
+- [x] **T051** `[TDD] [UI] [US3]` RED: chip and list hook
   - **Files**: `tests/component/builder/ProfileList.test.tsx`
   - **RED cases**: the list renders from its props **before** the sync fetch resolves; exactly one `GET /api/profiles/sync` after mount when at least one cat is live, none when no cat is live; the chip with the text "changes not live" shows only for live cats answered `ahead`; no chip for `in_sync`, `unknown`, a draft, an archived cat, a cat missing from the answer, or a failed fetch (and no message is shown); the card link has `aria-describedby` pointing at the chip so the text alternative is read after the cat's name (FR-019); the chip sits beside the `LIVE` badge in the same wrapping row; the card's focus outline is unchanged; the chip is a text element (no `role="img"`).
   - **Must fail because**: the list makes no sync request and the card has no chip.
 
-- [ ] **T052** `[TDD] [UI] [US3]` GREEN: list hook, card chip
+- [x] **T052** `[TDD] [UI] [US3]` GREEN: list hook, card chip
   - **Files**: `src/ui/builder/sync-client.ts` (add `fetchListSync(signal)`), `src/ui/builder/use-list-sync.ts` (new: one fetch after mount, aborts on unmount, `Record<ProfileId, SyncState>`), `src/ui/builder/ProfileList.tsx` (call the hook, pass `changesNotLive` per card), `src/ui/builder/ProfileCard.tsx` (chip beside the `Badge`: `bg-card`, `text-clay`, 1 px clay border drawn inside the box so it adds no height, same radius as the `Badge`, `font-label` 11 px via `MonoLabel` `reading`, `flex flex-wrap gap-4`, `aria-describedby` on the link)
   - **Verify**: T051 green; existing list and card tests unchanged and green.
 
-- [ ] **T053** `[UI] [US3]` End-to-end: the list step
+- [x] **T053** `[UI] [US3]` End-to-end: the list step
   - **Files**: `tests/e2e/draft-ahead.spec.ts`
   - **Do**: with three live cats, change one; open the list; the chip appears on that card only and the other two have none (SC-004); the chip's bounding-box height equals the `LIVE` badge's; `runAxe` on the list with a chip (SC-007); republish that cat, return to the list: **the chip is gone** (FR-013, list part); a draft cat and an archived cat with edits have no chip.
   - **Verify**: `pnpm build && pnpm test:e2e -- draft-ahead` green. No RED run (end-to-end is exempt from strict test-first and not counted for coverage, as in T038).
 
-- [ ] **T054** `[UI] [US3]` Live check of US3
+- [x] **T054** `[UI] [US3]` Live check of US3
   - **Files**: none
   - **Do**: quickstart scenarios 16 to 19 at 1440 px and 390 px (and 360 px for the narrow wrap). Tab to a card with a chip and confirm the name is followed by "changes not live" (scenario 19).
 

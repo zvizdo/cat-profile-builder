@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProfileSummary } from "@/app/actions/_lib/profiles";
 import { ProfileList, type ProfileListProps } from "@/ui/builder/ProfileList";
 
@@ -44,6 +44,22 @@ const UNNAMED: ProfileSummary = {
   state: "archived",
   updatedAt: ago(21),
 };
+
+const FETCHED = vi.fn();
+afterEach(() => {
+  vi.unstubAllGlobals();
+  FETCHED.mockReset();
+});
+
+/** Fakes `fetch` with one answer for every call; a number is a status, an Error is a network failure. */
+function answerWith(answer: unknown): void {
+  FETCHED.mockImplementation(async () => {
+    if (answer instanceof Error) throw answer;
+    if (typeof answer === "number") return new Response("{}", { status: answer });
+    return new Response(JSON.stringify(answer), { status: 200 });
+  });
+  vi.stubGlobal("fetch", FETCHED);
+}
 
 function setup(profiles: ProfileSummary[], overrides: Partial<ProfileListProps> = {}) {
   const user = userEvent.setup();
@@ -247,5 +263,94 @@ describe("ProfileList", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Unpublish first.");
     expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  describe("changes-not-live chip (feature 003, US3)", () => {
+    const AHEAD: ProfileSummary = { ...MILO, id: "defghijk", name: "Biscuit" };
+    const SYNCED: ProfileSummary = { ...MILO, id: "efghijkl", name: "Olive" };
+
+    it("paints the list before the sync answer arrives, then asks exactly once", async () => {
+      let release: (() => void) | undefined;
+      FETCHED.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve(new Response(JSON.stringify({ states: { defghijk: "ahead" } })));
+          }),
+      );
+      vi.stubGlobal("fetch", FETCHED);
+      setup([AHEAD, SYNCED]);
+      expect(screen.getAllByRole("article")).toHaveLength(2);
+      expect(screen.queryByText("changes not live")).not.toBeInTheDocument();
+      await vi.waitFor(() => expect(FETCHED).toHaveBeenCalledTimes(1));
+      expect(String(FETCHED.mock.calls[0]?.[0])).toBe("/api/profiles/sync");
+      release?.();
+      expect(await screen.findByText("changes not live")).toBeInTheDocument();
+      expect(FETCHED).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks nothing when no cat is live", () => {
+      answerWith({ states: {} });
+      setup([CHARLOTTE, UNNAMED]);
+      expect(FETCHED).not.toHaveBeenCalled();
+    });
+
+    it("shows the chip on the ahead cat only, beside LIVE, as text the link is described by", async () => {
+      answerWith({ states: { defghijk: "ahead", efghijkl: "in_sync", bcdefghi: "unknown" } });
+      setup([AHEAD, SYNCED, MILO, CHARLOTTE, UNNAMED]);
+      const chip = await screen.findByText("changes not live");
+      expect(screen.getAllByText("changes not live")).toHaveLength(1);
+      expect(chip).not.toHaveAttribute("role");
+      const card = screen.getByRole("article", { name: "Biscuit" });
+      expect(within(card).getByText("LIVE").parentElement).toBe(chip.parentElement);
+      expect(chip.parentElement).toHaveClass("flex", "flex-wrap", "gap-4");
+      const link = within(card).getByRole("link", { name: "Biscuit" });
+      expect(link).toHaveAttribute("aria-describedby", chip.id);
+      expect(link).toHaveAccessibleDescription("changes not live");
+      expect(link.className).toContain("focus-visible:outline-blue");
+      for (const other of ["Olive", "Milo", "Charlotte", "Unnamed cat"]) {
+        const otherCard = screen.getByRole("article", { name: other });
+        expect(within(otherCard).getByRole("link")).not.toHaveAttribute("aria-describedby");
+      }
+    });
+
+    it("draws no chip for a cat the answer left out, for a draft or archived cat named ahead, or after a failure", async () => {
+      answerWith({ states: { abcdefgh: "ahead", cdefghij: "ahead" } });
+      setup([CHARLOTTE, UNNAMED, SYNCED]);
+      await vi.waitFor(() => expect(FETCHED).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      expect(screen.queryByText("changes not live")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["a 500", 500],
+      ["a network error", new Error("offline")],
+      ["a body that is not the schema", { states: { defghijk: "sideways" } }],
+    ])("shows nothing and says nothing after %s", async (_name, answer) => {
+      answerWith(answer);
+      setup([AHEAD]);
+      await vi.waitFor(() => expect(FETCHED).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByText("changes not live")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("aborts the request when the list goes away", async () => {
+      FETCHED.mockImplementation(() => new Promise(() => undefined));
+      vi.stubGlobal("fetch", FETCHED);
+      const { unmount } = render(
+        <ProfileList
+          profiles={[AHEAD]}
+          now={NOW}
+          createProfile={vi.fn()}
+          deleteProfile={vi.fn()}
+          signOut={null}
+        />,
+      );
+      await vi.waitFor(() => expect(FETCHED).toHaveBeenCalledTimes(1));
+      const signal = FETCHED.mock.calls[0]?.[1]?.signal as AbortSignal;
+      unmount();
+      expect(signal.aborted).toBe(true);
+    });
   });
 });

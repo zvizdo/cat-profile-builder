@@ -9,7 +9,9 @@ import {
   frame,
   publishCat,
   publishedOnDisk,
+  removeSeeded,
   runAxe,
+  seedCats,
   signIn,
   openTile,
   upload,
@@ -240,6 +242,80 @@ test.describe("draft-ahead indicator on the topbar (feature 003)", () => {
     expect(draftId).toMatch(/^[a-z2-7]{8}$/);
     await deleteCat(page, "Unnamed cat");
   });
+});
+
+/** The card on the list that is named `name`. */
+function card(page: Page, name: string): Locator {
+  return page.getByRole("article", { name, exact: true });
+}
+
+/**
+ * T053 (US3): three live cats, one with a change that is not live. The list marks that card
+ * only (SC-004), the chip is as tall as the LIVE badge beside it, axe is clean (SC-007), a
+ * draft cat and an archived cat with edits get no chip, and republishing takes it away
+ * (FR-013, list part).
+ */
+test("the list marks only the live cat that is ahead, and the mark goes after a republish", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const seeded = seedCats(2, 0);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page);
+    await page.goto("/builder");
+    const chips = page.getByText("changes not live", { exact: true });
+    await expect(card(page, "Charlotte").getByText("changes not live")).toBeVisible();
+    await expect(chips).toHaveCount(1);
+    for (const cat of seeded) {
+      await expect(card(page, cat.name).getByText("LIVE", { exact: true })).toBeVisible();
+      await expect(card(page, cat.name).getByText("changes not live")).toHaveCount(0);
+    }
+
+    // The chip is exactly as tall as the badge beside it.
+    const chip = await chips.boundingBox();
+    const badge = await card(page, "Charlotte").getByText("LIVE", { exact: true }).boundingBox();
+    if (chip === null || badge === null) throw new Error("the chip or the badge has no box");
+    expect(chip.height).toBeCloseTo(badge.height, 1);
+    await runAxe(page);
+
+    // A draft cat with a name, and an archived cat that is still ahead: no chip on either.
+    await page.getByRole("button", { name: /^New cat$/ }).click();
+    await expect(page).toHaveURL(/\/builder\/[a-z2-7]{8}$/);
+    await page.goto("/builder");
+    await expect(card(page, "Unnamed cat").getByText("DRAFT")).toBeVisible();
+    await expect(chips).toHaveCount(1);
+    await deleteCat(page, "Unnamed cat");
+
+    await page.goto(`/builder/${id}`);
+    await trigger(page, "Republish").click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    await page
+      .getByRole("dialog", { name: "Archive Charlotte?" })
+      .getByRole("button", { name: "Archive" })
+      .click();
+    await expect(trigger(page, "Archived")).toBeVisible({ timeout: 10_000 });
+    await draftSaved(page);
+    await page.goto("/builder");
+    await expect(card(page, "Charlotte").getByText("ARCHIVED")).toBeVisible();
+    await expect(chips).toHaveCount(0);
+
+    // Restored, the cat is ahead again; republished, the chip is gone.
+    await page.goto(`/builder/${id}`);
+    await trigger(page, "Archived").click();
+    await page.getByRole("menuitem", { name: "Restore" }).click();
+    await expect(trigger(page, "Republish")).toBeVisible();
+    await page.goto("/builder");
+    await expect(chips).toHaveCount(1);
+    await page.goto(`/builder/${id}`);
+    await republishFromMenu(page, "Republish");
+    await expect(trigger(page, "Published")).toBeVisible({ timeout: 15_000 });
+    await page.goto("/builder");
+    await expect(card(page, "Charlotte").getByText("LIVE", { exact: true })).toBeVisible();
+    await expect(chips).toHaveCount(0);
+  } finally {
+    await removeSeeded(seeded);
+  }
 });
 
 /** The six bar controls of the phone bar, by the names a person hears. */

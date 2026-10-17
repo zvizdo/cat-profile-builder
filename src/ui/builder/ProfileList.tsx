@@ -9,6 +9,7 @@ import { StripedPlaceholder } from "@/ui/shared/StripedPlaceholder";
 import { Toast, ToastRegion } from "@/ui/shared/Toast";
 import { ListBar, type ListCount } from "./ListBar";
 import { ProfileCard, THUMB_ASPECT } from "./ProfileCard";
+import { useListSync } from "./use-list-sync";
 
 // The list is the home screen (hi-fi 4a, FR-028): one bar with the mark, `Cats`, the
 // count, New cat and Sign out; then every cat, last edited first, and the striped
@@ -152,6 +153,7 @@ export function ProfileList(props: ProfileListProps) {
     createProfile,
     deleteProfile,
   );
+  const sync = useListSync(profiles);
   const newCat = (
     <Button ref={newCatRef} onClick={create} className="whitespace-nowrap">
       New cat
@@ -172,6 +174,7 @@ export function ProfileList(props: ProfileListProps) {
               profile={profile}
               now={new Date(now)}
               onDelete={setToDelete}
+              changesNotLive={profile.state === "live" && sync[profile.id] === "ahead"}
             />
           ))}
           <NewCatTile onClick={create} />
