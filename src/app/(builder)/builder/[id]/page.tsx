@@ -21,7 +21,7 @@ function EmptyCanvas() {
 }
 
 /**
- * The builder for one cat: loads the draft through `loadDraft` and hands it to the client
+ * The builder for one cat: loads the draft through `loadDraft` (asking for the sync answer, so the publish button is honest on first paint) and hands it to the client
  * shell with its media records. A draft that fails validation renders exactly one sentence
  * — as the page's heading, since it is the whole page — and an empty canvas, nothing
  * partial and no rail (FR-018). An id no cat has is a 404. Any other failure (the store,
@@ -29,7 +29,7 @@ function EmptyCanvas() {
  */
 export default async function BuilderIdPage({ params }: BuilderIdPageProps) {
   const { id } = await params;
-  const result = await loadDraft(id);
+  const result = await loadDraft(id, { withSync: true });
   if (!result.ok && result.error.code === "not_found") notFound();
   if (!result.ok && result.error.code !== "invalid") {
     return (
@@ -53,6 +53,7 @@ export default async function BuilderIdPage({ params }: BuilderIdPageProps) {
       document={result.document}
       assets={result.assets}
       publication={{ state: result.state, url: result.url }}
+      initialSync={result.sync}
       now={new Date().toISOString()}
     />
   );

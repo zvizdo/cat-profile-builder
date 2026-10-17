@@ -55,7 +55,8 @@ const GROUNDS = { Night: "rgb(10, 14, 18)", Sand: "rgb(227, 214, 194)" };
 async function rename(page: Page, name: string, id: string): Promise<void> {
   await page.getByRole("textbox", { name: "Name" }).fill(name);
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Published" }).click();
+  // The rename leaves the draft ahead of the live page, so the trigger says so (feature 003).
+  await page.getByRole("button", { name: "Republish", exact: true }).click();
   await page.getByRole("menuitem", { name: "Republish" }).click();
   await expect(
     page.getByRole("status").filter({

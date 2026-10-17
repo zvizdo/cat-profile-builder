@@ -306,21 +306,21 @@ both edit `tests/component/builder/PublishButton.test.tsx`.
   - **Do**: the library-assets trigger is **not** part of this task (T043). No timers, no debounce, no polling.
   - **Verify**: T033 and T034 green; T030's files still green; the hook lives in its own file because `use-publishing.ts` is already 241 lines (plan, Structure Decision): do not grow it past what the hook split needs.
 
-- [ ] **T036** `[TDD] [US1]` RED: the pages ask for and pass `sync`
+- [x] **T036** `[TDD] [US1]` RED: the pages ask for and pass `sync`
   - **Files**: `tests/component/builder/pages.test.tsx` (the mocks already answer `sync` since T025; this task adds the call assertions)
   - **RED**: the builder `[id]` page calls `loadDraft(id, { withSync: true })` in its render call and passes the result to `<Builder initialSync=…>`; the preview page and both `generateMetadata` calls do **not** pass `withSync`.
   - **Must fail because**: the page calls `loadDraft(id)` without options and passes no `initialSync`.
 
-- [ ] **T037** `[TDD] [US1]` GREEN: builder page
+- [x] **T037** `[TDD] [US1]` GREEN: builder page
   - **Files**: `src/app/(builder)/builder/[id]/page.tsx`
   - **Verify**: T036 green; `pnpm typecheck` clean.
 
-- [ ] **T038** `[US1]` End-to-end: the topbar journey
+- [x] **T038** `[US1]` End-to-end: the topbar journey
   - **Files**: `tests/e2e/draft-ahead.spec.ts` (new; helpers `newCat`, `upload`, `signIn`, `runAxe`, `publishedOnDisk` from `tests/e2e/_lib`)
   - **Do**: build and publish a cat; at 1440 px the button reads "Published" with a blue dot; change the bio → "Republish" with a clay dot within 2 s of the save (SC-001); undo → "Published"; change the bio again → "Republish"; republish, then **reorder two sections** with the builder's existing move control → "Republish" within 2 s (a second kind of change for SC-001), republish again; open the menu (nothing is published by the tap, first line is the note, `Republish` first), choose it → "Published" with no reload (SC-002); repeat at 390 px ("Live"): change the bio and assert "Republish" with a clay dot within 2 s of the save, then republish (SC-001 at phone width too), and time the block reorder at 390 px as well; a draft cat and an archived cat show no "Republish"; `runAxe` in both states (SC-007). The 360 px assertions are T039; the focal step is T044; the list step is T053.
   - **Verify**: `pnpm build && pnpm test:e2e -- draft-ahead` green; paste output. There is no RED run for this task: end-to-end tests are exempt from strict test-first (Principle II) and do not count toward coverage; the unit and component tests above carry the test-first proof.
 
-- [ ] **T039** `[UI] [US1]` The 360 px measurement and its ladder (FR-018, SC-006; research R6)
+- [x] **T039** `[UI] [US1]` The 360 px measurement and its ladder (FR-018, SC-006; research R6)
   - **Files**: `tests/e2e/draft-ahead.spec.ts` (add), then only if needed `src/ui/builder/PublishMenu.tsx` (step 2) and `src/ui/builder/Topbar.tsx` (step 3)
   - **Do**: write the layout assertions first: at 360, 375 and 390 px with the cat ahead, the bounding boxes of all six bar controls of the phone bar (`PhoneTopbar` in `src/ui/builder/Topbar.tsx`, header at line ~155: name, save dot, undo, redo, Preview, publish button) are fully inside the viewport, each tappable control is at least 44 px, and there is no horizontal page scroll. Run it. **Decision rule, stop at the first that fits**: (1) as designed; (2) compact trigger padding `px-16` to `px-12`; (3) additionally the phone bar's side padding `px-16` to `px-12` on the `<header>` of `PhoneTopbar` (line ~155, `gap-4 … px-16`; **not** the desktop header at line ~193, `px-16 md:px-20`); (4) the phone label becomes `Update` with the same clay dot, which still announces and describes "Your latest changes aren't live yet." Steps 1 to 3 need no approval. Step 4 is T040.
   - **Verify**: the test passes at all three widths at the step you stopped on; record which step and the measured name width at 360 px. Layout is exempt from test-first (plan), but the assertion exists before the padding change.

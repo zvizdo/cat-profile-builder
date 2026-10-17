@@ -13,11 +13,13 @@ import BuilderPage, { dynamic as builderDynamic } from "@/app/(builder)/builder/
 
 const actions = {
   list: vi.fn<() => Promise<ActionResult<{ profiles: ProfileSummary[] }>>>(),
-  load: vi.fn<(id: string) => Promise<ActionResult<LoadedDraft>>>(),
+  load: vi.fn<
+    (id: string, options?: { withSync?: boolean }) => Promise<ActionResult<LoadedDraft>>
+  >(),
 };
 vi.mock("@/app/actions/profiles", () => ({
   listProfiles: () => actions.list(),
-  loadDraft: (id: string) => actions.load(id),
+  loadDraft: (id: string, options?: { withSync?: boolean }) => actions.load(id, options),
   createProfile: vi.fn(),
   deleteProfile: vi.fn(),
 }));
@@ -112,7 +114,7 @@ describe("BuilderIdPage", () => {
       sync: "in_sync",
     });
     render(await BuilderIdPage({ params }));
-    expect(actions.load).toHaveBeenCalledWith("abcdefgh");
+    expect(actions.load).toHaveBeenCalledWith("abcdefgh", { withSync: true });
     expect(screen.getByRole("heading", { level: 1, name: "Charlotte" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Canvas" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Media" })).toBeInTheDocument();
@@ -120,6 +122,19 @@ describe("BuilderIdPage", () => {
       screen.getByRole("complementary", { name: "CATalyst AI Assistant" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All cats /" })).toHaveAttribute("href", "/builder");
+  });
+
+  it("opens a live cat with the sync answer in the builder", async () => {
+    actions.load.mockResolvedValueOnce({
+      ok: true,
+      document: DOCUMENT,
+      assets: [],
+      state: "live",
+      url: "/cats/charlotte-abcdefgh",
+      sync: "ahead",
+    });
+    render(await BuilderIdPage({ params }));
+    expect(screen.getAllByRole("button", { name: "Republish" }).length).toBeGreaterThan(0);
   });
 
   it("titles the tab with the cat's name", async () => {
@@ -132,6 +147,7 @@ describe("BuilderIdPage", () => {
       sync: "in_sync",
     });
     expect(await generateMetadata({ params })).toEqual({ title: "Charlotte · Builder" });
+    expect(actions.load).toHaveBeenCalledWith("abcdefgh", undefined);
   });
 
   it("calls a cat with no name yet Unnamed cat", async () => {
