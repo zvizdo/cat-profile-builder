@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { MediaAsset } from "@/core/media/schema";
 import type { ProfileDocument } from "@/core/profile/schema";
 import type { SyncCheck, SyncState } from "@/core/profile/sync-state";
 import { fetchSync } from "./sync-client";
@@ -20,6 +21,11 @@ interface Options {
   doc: ProfileDocument;
   /** Whether the cat is live: only then is there anything to compare. */
   live: boolean;
+  /**
+   * The media library's records. A photo or clip edit changes the page without touching the
+   * draft, so a new list while live is a trigger of its own (US2).
+   */
+  assets: readonly MediaAsset[];
   /** The server's answer from page load; `not_live` reads as `unknown`. */
   initial: SyncCheck;
 }
@@ -58,6 +64,17 @@ function useSaveTrigger(o: {
   }, [save, doc, live, check, claim]);
 }
 
+// A new list of media records (focal point, description, trim, upload, enhance) asks once.
+// The list only changes when an edit was stored, so a refused or failed edit asks nothing.
+function useAssetTrigger(assets: readonly MediaAsset[], live: boolean, check: () => void) {
+  const seen = useRef(assets);
+  useEffect(() => {
+    if (assets === seen.current) return;
+    seen.current = assets;
+    if (live) check();
+  }, [assets, live, check]);
+}
+
 // One question in flight at a time: a newer one aborts the older, and only the latest
 // question's answer is handed on.
 function useLatestRequest(id: string, onAnswer: (answer: SyncCheck | null) => void) {
@@ -80,7 +97,7 @@ function useLatestRequest(id: string, onAnswer: (answer: SyncCheck | null) => vo
 }
 
 /** Keeps the answer to "is the live page behind the draft?" for one cat. */
-export function useDraftSync({ id, save, doc, live, initial }: Options): DraftSync {
+export function useDraftSync({ id, save, doc, live, assets, initial }: Options): DraftSync {
   const [sync, setSync] = useState<SyncState>(initial === "not_live" ? "unknown" : initial);
   const latestDoc = useRef(doc);
   const [opened] = useState(() => JSON.stringify(doc));
@@ -121,6 +138,7 @@ export function useDraftSync({ id, save, doc, live, initial }: Options): DraftSy
     [opened],
   );
   useSaveTrigger({ save, doc, live, claim, check });
+  useAssetTrigger(assets, live, check);
 
   const afterPublish = useCallback(
     (flushed: ProfileDocument) => {

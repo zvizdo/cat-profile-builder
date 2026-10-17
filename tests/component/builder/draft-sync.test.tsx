@@ -6,7 +6,11 @@ import type { SyncCheck } from "@/core/profile/sync-state";
 import { Builder } from "@/ui/builder/Builder";
 import { UP_TO_DATE } from "@/ui/builder/publish-strings";
 import type { Publication } from "@/ui/builder/use-publishing";
+import type { AssetView } from "@/adapters/pipeline/asset-view";
+import type { ActionResult } from "@/app/actions/_lib/guard";
+import type { EditedAsset } from "@/app/actions/_lib/media";
 import { DOC } from "./canvas-fixtures";
+import { CAT, CAT_NAME } from "./media-fixtures";
 
 // The draft-ahead hook through <Builder> (feature 003, research R3; FR-012, FR-013, FR-015):
 // the first value comes from the page, a saved draft asks the server once, the newest
@@ -24,6 +28,20 @@ vi.mock("@/app/actions/publishing", () => ({
   unpublish: () => actions.unpublish(),
   archive: () => actions.archive(),
   restore: () => actions.restore(),
+}));
+
+const media = {
+  setFocalPoint: vi.fn<(input: unknown) => Promise<ActionResult<EditedAsset>>>(),
+};
+vi.mock("@/app/actions/media", () => ({
+  setFocalPoint: (input: unknown) => media.setFocalPoint(input),
+  setAltText: vi.fn(),
+  trimVideo: vi.fn(),
+  clearTrim: vi.fn(),
+  deleteMedia: vi.fn(),
+  beginUpload: vi.fn(),
+  finalizeUpload: vi.fn(),
+  enhancePhoto: vi.fn(),
 }));
 
 const URL = "http://localhost:3000/cats/charlotte-abcdefgh";
@@ -73,6 +91,7 @@ beforeEach(() => {
   }));
   Element.prototype.scrollIntoView = vi.fn();
   for (const action of Object.values(actions)) action.mockReset();
+  media.setFocalPoint.mockReset();
   actions.publish.mockResolvedValue({ ok: true, url: URL, warnings: [] });
   actions.unpublish.mockResolvedValue({ ok: true });
   actions.archive.mockResolvedValue({ ok: true });
@@ -83,11 +102,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderBuilder(publication: Publication = LIVE, initialSync?: SyncCheck) {
+function renderBuilder(
+  publication: Publication = LIVE,
+  initialSync?: SyncCheck,
+  assets: AssetView[] = [],
+) {
   return render(
     <Builder
       document={DOC}
-      assets={[]}
+      assets={assets}
       publication={publication}
       now={DOC.updatedAt}
       {...(initialSync === undefined ? {} : { initialSync })}
@@ -416,5 +439,104 @@ describe("review fixes", () => {
     });
     expect(await screen.findByRole("button", { name: "Republish" })).toBeInTheDocument();
     expect(syncCalls()).toHaveLength(2);
+  });
+});
+
+// A photo's record (focal point, description, trim, upload, enhance) is not in the draft, so
+// the library's list of records is the trigger (US2; research R3): a new list asks once.
+describe("photo edits", () => {
+  /** Opens the photo's card and saves the focal point one step right (or back to centre). */
+  async function moveFocal(user: ReturnType<typeof userEvent.setup>, reset = false) {
+    const rail = within(screen.getAllByRole("complementary", { name: "Media" })[0]!);
+    if (rail.queryByRole("button", { name: "Focal point" }) === null) {
+      await user.click(rail.getByRole("button", { name: CAT_NAME }));
+    }
+    await user.click(rail.getByRole("button", { name: "Focal point" }));
+    const dialog = screen.getByRole("dialog");
+    if (reset) await user.click(within(dialog).getByRole("button", { name: "Reset to centre" }));
+    else {
+      within(dialog).getByRole("button", { name: "Focal point" }).focus();
+      await user.keyboard("{ArrowRight}");
+    }
+    await user.click(within(dialog).getByRole("button", { name: "Save focal point" }));
+  }
+  const moved = { ...CAT, focal: { x: 51, y: 50 } };
+
+  it("asks once after a focal change and shows Republish with no draft save (US2.1)", async () => {
+    const user = userEvent.setup();
+    onSync = async () => Response.json({ sync: "ahead" });
+    media.setFocalPoint.mockResolvedValue({ ok: true, asset: moved });
+    renderBuilder(LIVE, "in_sync", [CAT]);
+    await moveFocal(user);
+    expect(await screen.findByRole("button", { name: "Republish" })).toBeInTheDocument();
+    expect(syncCalls()).toHaveLength(1);
+    const draftSaves = fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/draft"));
+    expect(draftSaves).toHaveLength(0);
+  });
+
+  it("goes back to Published when the focal point is changed back (US2.4)", async () => {
+    const user = userEvent.setup();
+    media.setFocalPoint.mockResolvedValueOnce({ ok: true, asset: moved });
+    media.setFocalPoint.mockResolvedValueOnce({ ok: true, asset: CAT });
+    renderBuilder(LIVE, "in_sync", [CAT]);
+    onSync = async () => Response.json({ sync: "ahead" });
+    await moveFocal(user);
+    expect(await screen.findByRole("button", { name: "Republish" })).toBeInTheDocument();
+    onSync = async () => Response.json({ sync: "in_sync" });
+    await moveFocal(user, true);
+    expect(await screen.findByRole("button", { name: "Published" })).toBeInTheDocument();
+    expect(syncCalls()).toHaveLength(2);
+  });
+
+  it("stays Published for a photo that is on no section (US2.5)", async () => {
+    const user = userEvent.setup();
+    media.setFocalPoint.mockResolvedValue({ ok: true, asset: moved });
+    renderBuilder(LIVE, "in_sync", [CAT]);
+    await moveFocal(user);
+    await waitFor(() => expect(syncCalls()).toHaveLength(1));
+    await act(async () => {});
+    expect(trigger("Published")).toBeInTheDocument();
+    expect(trigger("Republish")).toBeNull();
+  });
+
+  it("asks nothing and changes nothing when the edit is refused or never saved (US2.6)", async () => {
+    const user = userEvent.setup();
+    onSync = async () => Response.json({ sync: "ahead" });
+    media.setFocalPoint.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "invalid", message: "No." },
+    });
+    renderBuilder(LIVE, "in_sync", [CAT]);
+    await moveFocal(user);
+    await act(async () => {});
+    expect(media.setFocalPoint).toHaveBeenCalledTimes(1);
+    media.setFocalPoint.mockRejectedValueOnce(new Error("offline"));
+    // The sheet stays open after a refusal; saving again fails to reach the server.
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Save focal point" }),
+    );
+    await act(async () => {});
+    expect(media.setFocalPoint).toHaveBeenCalledTimes(2);
+    expect(syncCalls()).toHaveLength(0);
+    expect(trigger("Published")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a draft cat", { state: "draft", url: null } as Publication],
+    ["an archived cat", { state: "archived", url: URL } as Publication],
+  ])("never asks after a photo edit for %s", async (_label, publication) => {
+    const user = userEvent.setup();
+    media.setFocalPoint.mockResolvedValue({ ok: true, asset: moved });
+    renderBuilder(publication, undefined, [CAT]);
+    await moveFocal(user);
+    await act(async () => {});
+    expect(media.setFocalPoint).toHaveBeenCalledTimes(1);
+    expect(syncCalls()).toHaveLength(0);
+  });
+
+  it("does not ask when the page only opened with its photos", async () => {
+    renderBuilder(LIVE, "in_sync", [CAT]);
+    await act(async () => {});
+    expect(syncCalls()).toHaveLength(0);
   });
 });

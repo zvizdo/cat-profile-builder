@@ -207,9 +207,14 @@ function useLiveProblems(
 }
 
 // The draft-ahead answer over the session's own document and save state.
-function useSessionSync(session: DocumentSession, live: boolean, initial: SyncCheck = "unknown") {
+function useSessionSync(
+  session: DocumentSession,
+  live: boolean,
+  assets: readonly MediaAsset[],
+  initial: SyncCheck = "unknown",
+) {
   const { doc, save } = session.state;
-  return useDraftSync({ id: doc.id, save, doc, live, initial });
+  return useDraftSync({ id: doc.id, save, doc, live, assets, initial });
 }
 
 export function usePublishing(options: Options): Publishing {
@@ -218,7 +223,7 @@ export function usePublishing(options: Options): Publishing {
   const notices = useNotices();
   const { busy, refusals, setBusy, setQuestion, setToast } = notices;
   const id = session.state.doc.id;
-  const sync = useSessionSync(session, publication.state === "live", options.initialSync);
+  const sync = useSessionSync(session, publication.state === "live", assets, options.initialSync);
   const run = usePublishCall(options, notices, setPublication, sync);
   const problems = useLiveProblems(refusals, session, assets);
   const publishAfterEditRef = usePublishAfterEdit(session.state.doc, run);

@@ -1,14 +1,18 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   buildCat,
+  CAT_1,
   deleteCat,
   draftSaved,
   draftOnDisk,
+  FAKE_DESCRIPTION,
   frame,
   publishCat,
   publishedOnDisk,
   runAxe,
   signIn,
+  openTile,
+  upload,
 } from "./_lib";
 
 // Feature 003, the topbar (contracts/topbar-menu-card.md; quickstart): a published cat
@@ -77,6 +81,26 @@ async function republishFromMenu(page: Page, current: string): Promise<void> {
   }
 }
 
+/** Opens the photo's focal sheet from the rail, moves it with `change`, and saves it. */
+async function saveFocal(
+  page: Page,
+  tile: string | RegExp,
+  change: "nudge right" | "reset to centre",
+): Promise<void> {
+  const rail = page.getByRole("complementary", { name: "Media" });
+  await openTile(page, tile);
+  await rail.getByRole("button", { name: "Focal point" }).click();
+  const sheet = page.getByRole("dialog", { name: "Where should the crop hold on?" });
+  if (change === "nudge right") {
+    await sheet.getByRole("button", { name: "Focal point", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+  } else {
+    await sheet.getByRole("button", { name: "Reset to centre" }).click();
+  }
+  await sheet.getByRole("button", { name: "Save focal point" }).click();
+  await expect(sheet).toHaveCount(0);
+}
+
 let id = "";
 
 test.describe.configure({ mode: "serial" });
@@ -126,6 +150,27 @@ test.describe("draft-ahead indicator on the topbar (feature 003)", () => {
     await expect(trigger(page, "Republish")).toBeVisible(WITHIN_TWO_SECONDS);
     await republishFromMenu(page, "Republish");
     await expect(trigger(page, "Published")).toBeVisible({ timeout: 15_000 });
+
+    // A photo edit (US2): the hero photo's focal point is not in the draft, yet it moves the
+    // page. Moving it says `Republish` with the clay dot and no other edit; moving it back
+    // to the same spot says `Published`; moving it again and republishing ends `Published`.
+    await saveFocal(page, CAT_1, "nudge right");
+    await expect(trigger(page, "Republish")).toBeVisible(WITHIN_TWO_SECONDS);
+    await expect(dot(trigger(page, "Republish"))).toHaveClass(/bg-clay/);
+    await saveFocal(page, CAT_1, "reset to centre");
+    await expect(trigger(page, "Published")).toBeVisible(WITHIN_TWO_SECONDS);
+    await saveFocal(page, CAT_1, "nudge right");
+    await expect(trigger(page, "Republish")).toBeVisible(WITHIN_TWO_SECONDS);
+    await republishFromMenu(page, "Republish");
+    await expect(trigger(page, "Published")).toBeVisible({ timeout: 15_000 });
+
+    // A photo in the library but on no section changes nothing the page shows (US2.5).
+    await upload(page, ["dim.jpg"]);
+    await expect(trigger(page, "Published")).toBeVisible();
+    await saveFocal(page, `${FAKE_DESCRIPTION}, dim.jpg`, "nudge right");
+    await page.waitForTimeout(2500);
+    await expect(trigger(page, "Published")).toBeVisible();
+    await expect(trigger(page, "Republish")).toHaveCount(0);
   });
 
   test("phone 390: Live, Republish after a bio edit and after a reorder, then republish", async ({

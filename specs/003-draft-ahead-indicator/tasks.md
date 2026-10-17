@@ -331,7 +331,7 @@ both edit `tests/component/builder/PublishButton.test.tsx`.
   - **Applies only if** steps 1 to 3 of T039 all failed. If one fit, mark this task "not needed" and write which step fit.
   - **Do (after the maintainer says yes, not before)**: show the maintainer the 360 px measurement and ask once. If yes: change the phone label to `Update` (desktop stays `Republish`), keep the clay dot, keep the description and the live region text unchanged; update the compact-ahead assertion in T031's test and the contract row in `contracts/topbar-menu-card.md` only with the maintainer's word. If no, stop and report; do not ship a label that does not fit.
 
-- [ ] **T041** `[UI] [US1]` Live check of US1
+- [x] **T041** `[UI] [US1]` Live check of US1
   - **Files**: none
   - **Do**: run quickstart scenarios 1 to 5, 11 to 15, 21 (helper edit with the fake model; the helper never publishes, FR-014), 22 and 23 in a real browser at 1440 px and 390 px. Include keyboard only (scenario 15) and one screen-reader pass if available. Paste what you saw and a screenshot of each state.
 
@@ -346,21 +346,21 @@ both edit `tests/component/builder/PublishButton.test.tsx`.
 
 **Independent test**: quickstart scenarios 6 to 10. Server side is already proven by T014 and T021.
 
-- [ ] **T042** `[TDD] [US2]` RED: photo-record changes re-check
+- [x] **T042** `[TDD] [US2]` RED: photo-record changes re-check
   - **Files**: `tests/component/builder/draft-sync.test.tsx`
   - **RED cases**: a library `assets` array with a new identity (focal point, description, trim start, upload landing, enhance, as `setAssets` in `use-media-library.ts:104` does) triggers one fetch while live; no fetch for a draft or archived cat; a photo edit the server refuses or that fails to save does not change `assets`, so no fetch and the button does not change (US2.6); the answer `ahead` after a focal change shows "Republish" with no draft save in between (US2.1); change-back answers `in_sync` (US2.4); a photo not used on the page answers `in_sync` (US2.5; the fetch is faked, the rule itself is T014 and T021).
   - **Must fail because**: the hook does not watch the library's `assets`.
 
-- [ ] **T043** `[TDD] [US2]` GREEN: the library trigger
+- [x] **T043** `[TDD] [US2]` GREEN: the library trigger
   - **Files**: `src/ui/builder/use-draft-sync.ts`, `src/ui/builder/use-publishing.ts`, `src/ui/builder/Builder.tsx` (pass the media library's `assets` into `usePublishing`; props only). `src/ui/builder/use-media-library.ts` is **not** changed (research R3).
   - **Verify**: T042 green; T033 and T034 still green; the media library tests (`MediaLibrary*.test.tsx`) unchanged and green.
 
-- [ ] **T044** `[US2]` End-to-end: the focal point step
+- [x] **T044** `[US2]` End-to-end: the focal point step
   - **Files**: `tests/e2e/draft-ahead.spec.ts`
   - **Do**: in the T038 journey, after "Published", move the hero photo's focal point → "Republish" with a clay dot with no other edit; move it back to the same spot → "Published"; move it again and republish → "Published". Add one assertion for a photo in the library but on no section: the button stays "Published".
   - **Verify**: `pnpm build && pnpm test:e2e -- draft-ahead` green.
 
-- [ ] **T045** `[UI] [US2]` Live check of US2
+- [x] **T045** `[UI] [US2]` Live check of US2
   - **Files**: none
   - **Do**: quickstart scenarios 6, 7, 8, 9, 10 in a real browser at 1440 px and 390 px (focal point, description, video trim and untrim, unused photo, refused edit, and scenario 10: description cleared plus bio changed shows "Republish" and tapping explains the refusal in today's words; bio restored with the description still missing returns to today's look).
   - **Timed steps (SC-001, manual)**: at **390 px and 1440 px**, for each of **styling** (change the theme preset, then warmth, then contrast), **description** (rewrite a used photo's description) and **trim** (trim a used video, then untrim), time from the confirmed save to "Republish" (stopwatch or the browser performance timeline) and record a table (kind, width, seconds). Each must be 2 s or less. Bio, block reorder and focal point are timed by T038 and T044; these three kinds are timed here by hand because the plan has no end-to-end test for them. T046 reviews the table.
