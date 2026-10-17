@@ -62,7 +62,7 @@ async function moveBio(page: Page, id: string, direction: "Move up" | "Move down
 /** Opens the menu, checks the reason and the item order, then chooses `Republish`. */
 async function republishFromMenu(page: Page, current: string): Promise<void> {
   await trigger(page, current).click();
-  const menu = page.getByRole("menu", { name: /^(Published|Live)$/ });
+  const menu = page.getByRole("menu", { name: "Republish" });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem")).toHaveText([
     "Republish",

@@ -617,7 +617,7 @@ describe("the draft-ahead states (feature 003)", () => {
     render(<PublishButton publishing={publishing} ahead />);
     await user.click(screen.getByRole("button", { name: "Republish" }));
     expect(publishing.publish).not.toHaveBeenCalled();
-    const menu = screen.getByRole("menu", { name: "Published" });
+    const menu = screen.getByRole("menu", { name: "Republish" });
     const items = within(menu).getAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual([
       "Republish",
@@ -647,6 +647,16 @@ describe("the draft-ahead states (feature 003)", () => {
     ]);
   });
 
+  it.each([
+    [true, "Republish"],
+    [false, "Published"],
+  ])("the open menu is named like its trigger (ahead=%s: %s)", async (ahead, label) => {
+    const user = userEvent.setup();
+    render(<PublishButton publishing={stub(PAGE)} ahead={ahead} />);
+    await user.click(screen.getByRole("button", { name: label }));
+    expect(screen.getByRole("menu", { name: label })).toBeInTheDocument();
+  });
+
   it("an archived menu is unchanged even if told ahead", async () => {
     const user = userEvent.setup();
     render(<PublishButton publishing={stub({ state: "archived", url: URL })} ahead />);
@@ -665,7 +675,7 @@ describe("the draft-ahead states (feature 003)", () => {
     const ahead = screen.getByText(AHEAD_NOTE, { selector: "p" });
     const save = screen.getByText("Draft saved 2s ago");
     expect(ahead.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("menu", { name: "Live" })).toBeInTheDocument();
+    expect(screen.getByRole("menu", { name: "Republish" })).toBeInTheDocument();
   });
 
   it("keyboard: Enter and Space open, arrows and Home/End walk, Escape and Tab return focus", async () => {

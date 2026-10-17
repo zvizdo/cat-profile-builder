@@ -36,14 +36,22 @@ export function judgeLive(
  * Whether republishing cat `pid` now would change its live page. `not_live` for a draft or
  * archived cat; `unknown` when the stored draft or live copy fails its schema (logged, paths
  * only); a missing cat is `NotFoundError`. Anything else that goes wrong, a store outage
- * included, propagates: it is not an answer.
+ * included, propagates: it is not an answer. An abort (`signal`) is checked before each read
+ * and rejects with the signal's reason, so a browser that left costs no further reads.
  */
-export async function checkSync(deps: SyncDeps, pid: string): Promise<SyncCheck> {
+export async function checkSync(
+  deps: SyncDeps,
+  pid: string,
+  signal?: AbortSignal,
+): Promise<SyncCheck> {
+  signal?.throwIfAborted();
   const storedDraft = await deps.profileStore.readDraft(pid);
   if (storedDraft === null) throw new NotFoundError(NO_SUCH_CAT);
+  signal?.throwIfAborted();
   const storedLive = await deps.profileStore.readPublished(pid);
   if (storedLive === null) return "not_live";
   try {
+    signal?.throwIfAborted();
     const draft = loadProfile(storedDraft);
     const assets = await readAssets(deps, pid);
     return judgeLive(deps, draft, assets, loadPublished(storedLive));
@@ -83,7 +91,7 @@ export async function checkAllSync(
       const pid = pids[next++];
       if (pid === undefined) return;
       try {
-        const answer = await checkSync(deps, pid);
+        const answer = await checkSync(deps, pid, signal);
         if (answer !== "not_live") states[pid] = answer;
       } catch (error) {
         if (error instanceof NotFoundError) continue;

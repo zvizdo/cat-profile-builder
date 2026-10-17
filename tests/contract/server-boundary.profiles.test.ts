@@ -259,6 +259,18 @@ describe("loadDraft", () => {
     });
   });
 
+  it.each([null, "yes", { withSync: "yes" }, { withSync: 1 }])(
+    "reads untrusted options %j as no sync check, without throwing",
+    async (options) => {
+      const deps = profileDeps();
+      await seedDraft(deps, PID, "Charlotte", NOW.toISOString());
+      expect(await loadDraftWith(deps, PID, signedIn, options as never)).toMatchObject({
+        ok: true,
+        sync: "unknown",
+      });
+    },
+  );
+
   it("rejects an id that is not [a-z2-7]{8} with invalid", async () => {
     expect(await loadDraftWith(profileDeps(), "../draft", signedIn)).toEqual({
       ok: false,

@@ -19,8 +19,11 @@ const lookup = vi.fn<() => Promise<Lookup>>();
 vi.mock("@/app/(public)/cats/[slugAndId]/_lib/lookup", () => ({
   lookupPublished: () => lookup(),
 }));
-const load = vi.fn<(id: string) => Promise<ActionResult<LoadedDraft>>>();
-vi.mock("@/app/actions/profiles", () => ({ loadDraft: (id: string) => load(id) }));
+const load =
+  vi.fn<(id: string, options?: { withSync?: boolean }) => Promise<ActionResult<LoadedDraft>>>();
+vi.mock("@/app/actions/profiles", () => ({
+  loadDraft: (id: string, options?: { withSync?: boolean }) => load(id, options),
+}));
 vi.mock("@/adapters/container", () => ({ getContainer: () => ({ profileStore: {} }) }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -114,6 +117,24 @@ describe("/builder/[id]/preview", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Charlotte" })).toBeInTheDocument();
     expect(screen.getAllByText("photo").length).toBeGreaterThan(0);
     expect(await previewMetadata({ params })).toEqual({ title: "Charlotte · Preview" });
+  });
+
+  it("asks for the draft without the live-page comparison, in the page and in its metadata", async () => {
+    load.mockClear();
+    load.mockResolvedValue({
+      ok: true,
+      document: MAXIMAL,
+      assets: [CAT],
+      state: "draft",
+      url: null,
+      sync: "unknown",
+    });
+    render(await PreviewPage({ params }));
+    await previewMetadata({ params });
+    expect(load.mock.calls).toEqual([
+      ["kx3f7q2m", undefined],
+      ["kx3f7q2m", undefined],
+    ]);
   });
 
   it("is a 404 for an id no cat has", async () => {

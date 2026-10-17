@@ -27,8 +27,8 @@ function deps(signedIn = true) {
 }
 type Deps = ReturnType<typeof deps>;
 
-const call = (d: Deps, id: string) =>
-  getSync(d, new NextRequest(`http://localhost:3000/api/profiles/${id}/sync`), id);
+const call = (d: Deps, id: string, signal?: AbortSignal) =>
+  getSync(d, new NextRequest(`http://localhost:3000/api/profiles/${id}/sync`, { signal }), id);
 
 function doc(name = NAME) {
   return document({
@@ -120,6 +120,48 @@ describe("GET /api/profiles/{id}/sync — denials", () => {
     expect(text).not.toContain("secret-detail-123");
     expect(await errorOf(response)).toEqual({ code: "internal", message: INTERNAL_MESSAGE });
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/profiles/{id}/sync — a client that went away", () => {
+  const errorLines = (d: Deps) => d.logger.entries.filter((entry) => entry.level === "error");
+
+  it("an already aborted request reads nothing, answers 499 and logs no error", async () => {
+    const d = deps();
+    await seed(d);
+    const reads = readSpies(d);
+    const response = await call(d, PID, AbortSignal.abort());
+    expect(response.status).toBe(499);
+    for (const spy of reads) expect(spy).not.toHaveBeenCalled();
+    expect(errorLines(d)).toEqual([]);
+  });
+
+  it("an abort during the first read stops before the next read", async () => {
+    const d = deps();
+    await seed(d);
+    await publish(d, { profileId: PID });
+    const controller = new AbortController();
+    const read = d.profileStore.readDraft.bind(d.profileStore);
+    d.profileStore.readDraft = async (pid) => {
+      const stored = await read(pid);
+      controller.abort();
+      return stored;
+    };
+    const readPublished = vi.spyOn(d.profileStore, "readPublished");
+    const listMedia = vi.spyOn(d.mediaStore, "listMedia");
+    const response = await call(d, PID, controller.signal);
+    expect(response.status).toBe(499);
+    expect(readPublished).not.toHaveBeenCalled();
+    expect(listMedia).not.toHaveBeenCalled();
+    expect(errorLines(d)).toEqual([]);
+  });
+
+  it("the list route logs no error for an aborted request either", async () => {
+    const d = deps();
+    await seed(d);
+    const response = await listCall(d, AbortSignal.abort());
+    expect(response.status).toBe(499);
+    expect(errorLines(d)).toEqual([]);
   });
 });
 
@@ -302,7 +344,7 @@ describe("GET /api/profiles/sync — answers", () => {
     const readDraft = vi.spyOn(d.profileStore, "readDraft");
     const response = await listCall(d, AbortSignal.abort());
     expect(readDraft).not.toHaveBeenCalled();
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(499);
     expect(await response.clone().text()).not.toContain("states");
   });
 

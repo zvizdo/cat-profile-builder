@@ -315,11 +315,13 @@ describe("ProfileList", () => {
     });
 
     it("draws no chip for a cat the answer left out, for a draft or archived cat named ahead, or after a failure", async () => {
-      answerWith({ states: { abcdefgh: "ahead", cdefghij: "ahead" } });
-      setup([CHARLOTTE, UNNAMED, SYNCED]);
-      await vi.waitFor(() => expect(FETCHED).toHaveBeenCalledTimes(1));
-      await Promise.resolve();
-      expect(screen.queryByText("changes not live")).not.toBeInTheDocument();
+      // AHEAD is named too, so its chip marks the point where the answer has been applied.
+      answerWith({ states: { abcdefgh: "ahead", cdefghij: "ahead", defghijk: "ahead" } });
+      setup([CHARLOTTE, UNNAMED, SYNCED, AHEAD]);
+      await screen.findByText("changes not live");
+      expect(screen.getAllByText("changes not live")).toHaveLength(1);
+      const card = screen.getByRole("article", { name: "Biscuit" });
+      expect(within(card).getByText("changes not live")).toBeInTheDocument();
     });
 
     it.each([

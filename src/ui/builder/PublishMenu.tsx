@@ -167,7 +167,7 @@ export function PublishMenu({
   useCloseOnOutside(open, () => setOpen(false), root);
   const ahead = aheadProp && state === "live";
   const describedBy = useId();
-  const label = compact ? TRIGGER[state].short : TRIGGER[state].full;
+  const label = ahead ? REPUBLISH : TRIGGER[state][compact ? "short" : "full"];
 
   return (
     <div ref={setRoot} className="relative">
@@ -187,7 +187,7 @@ export function PublishMenu({
           aria-hidden="true"
           className={`size-6 rounded-pill ${ahead ? "bg-clay" : TRIGGER[state].dot}`}
         />
-        {ahead ? REPUBLISH : label}
+        {label}
       </Button>
       <AheadDescription id={describedBy} ahead={ahead} />
       <AheadAnnouncer ahead={ahead} live={state === "live"} />

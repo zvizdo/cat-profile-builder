@@ -196,13 +196,14 @@ async function publication(
 /**
  * The validated draft, its media records as views and its publication, or `not_found`, or
  * `invalid` with the one sentence. With `{ withSync: true }` it also judges the draft against
- * the live page from data already in hand (no extra read); otherwise `sync` is `unknown`.
+ * the live page from data already in hand (no extra read); otherwise `sync` is `unknown`. The
+ * options come from a browser call, so `null` or anything but `withSync: true` means no check.
  */
 export function loadDraftWith(
   deps: ProfileDeps,
   id: string,
   getCookies?: GetCookies,
-  options: LoadDraftOptions = {},
+  options?: LoadDraftOptions | null,
 ): Promise<ActionResult<LoadedDraft>> {
   return withSession(
     deps,
@@ -216,7 +217,7 @@ export function loadDraftWith(
         assets: assets.map((asset) => assetView(deps.mediaStore, pid, asset)),
         ...where,
         // No catch around judgeLive: judgeSync absorbs the typed refusals itself.
-        sync: options.withSync === true ? judgeLive(deps, document, assets, live) : "unknown",
+        sync: options?.withSync === true ? judgeLive(deps, document, assets, live) : "unknown",
       };
     },
     getCookies,

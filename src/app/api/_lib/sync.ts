@@ -14,6 +14,16 @@ import type { z } from "zod";
 /** What the check needs from the container; the session is re-checked here (ADR-011). */
 export type SyncRouteDeps = SyncDeps & Pick<Container, "readSession">;
 
+// A browser that left (a superseded check, a closed tab) is normal: `499`, logged at debug,
+// never at error. Everything else takes the one error shape.
+function failed(deps: SyncRouteDeps, request: NextRequest, error: unknown): Response {
+  if (request.signal.aborted) {
+    deps.logger.debug({}, "sync check: client went away");
+    return new Response(null, { status: 499 });
+  }
+  return respond(error, deps.logger);
+}
+
 /**
  * Answers `{ sync }` for the cat at `id`. Errors take the one shape: `401` without a session
  * and `400` for a bad id, both before any store call; `404` for an unknown cat; anything
@@ -27,17 +37,19 @@ export async function getSync(
   try {
     await requireSession(request, deps.readSession);
     const pid = parseOrThrow(ProfileIdSchema, id);
-    const body: z.infer<typeof SyncResponseSchema> = { sync: await checkSync(deps, pid) };
+    const body: z.infer<typeof SyncResponseSchema> = {
+      sync: await checkSync(deps, pid, request.signal),
+    };
     return Response.json(body);
   } catch (error) {
-    return respond(error, deps.logger);
+    return failed(deps, request, error);
   }
 }
 
 /**
  * Answers `{ states }` for every live cat (`GET /api/profiles/sync`, contracts/sync-check.md
  * section 2): one key per live cat, none for a draft or an archived cat. `request.signal`
- * goes to the check, so no new cat is started once the browser is gone. A store outage on
+ * goes to the check, so no new cat is started once the browser is gone (then `499`, no body). A store outage on
  * any cat, or on the listing, is the generic `500` with no partial answer; `401` comes first.
  */
 export async function getAllSync(deps: SyncRouteDeps, request: NextRequest): Promise<Response> {
@@ -48,6 +60,6 @@ export async function getAllSync(deps: SyncRouteDeps, request: NextRequest): Pro
     };
     return Response.json(body);
   } catch (error) {
-    return respond(error, deps.logger);
+    return failed(deps, request, error);
   }
 }

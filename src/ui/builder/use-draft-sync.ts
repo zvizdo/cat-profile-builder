@@ -30,19 +30,25 @@ interface Options {
   initial: SyncCheck;
 }
 
+/** The two inputs the page is judged from: the draft and the media records. */
+export interface SyncSnapshot {
+  doc: ProfileDocument;
+  assets: readonly MediaAsset[];
+}
+
 /** What the builder needs from the hook. */
 export interface DraftSync {
   /** The last known answer for a live cat. */
   sync: SyncState;
   /** Ask now (after a restore), for the document as it stands. */
   recheck: () => void;
-  /** The document as it stands this render, to compare with after a publish's flush. */
-  currentDoc: () => ProfileDocument;
+  /** The document and photo records as they stand, to compare with after a publish's flush. */
+  snapshot: () => SyncSnapshot;
   /**
    * A publish succeeded and sent `flushed`: drop any older question, then call the page in
-   * sync if the document is still `flushed`, else ask again.
+   * sync if neither the document nor the photo records changed since, else ask again.
    */
-  afterPublish: (flushed: ProfileDocument) => void;
+  afterPublish: (flushed: SyncSnapshot) => void;
 }
 
 // A saved document asks only if it differs from the one last asked about (or the one at
@@ -96,10 +102,31 @@ function useLatestRequest(id: string, onAnswer: (answer: SyncCheck | null) => vo
   return { check, cancel };
 }
 
+// A question that failed is asked again when the connection comes back.
+function useRetryOnline(failedRef: { current: boolean }, live: boolean, check: () => void) {
+  useEffect(() => {
+    const again = () => failedRef.current && live && check();
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [failedRef, live, check]);
+}
+
+// Whether `json` is a document not yet asked about; if so it becomes the one asked about.
+function useClaim(askedRef: { current: string | null }, opened: string) {
+  return useCallback(
+    (json: string) => {
+      if (json === (askedRef.current ?? opened)) return false;
+      askedRef.current = json;
+      return true;
+    },
+    [askedRef, opened],
+  );
+}
+
 /** Keeps the answer to "is the live page behind the draft?" for one cat. */
 export function useDraftSync({ id, save, doc, live, assets, initial }: Options): DraftSync {
   const [sync, setSync] = useState<SyncState>(initial === "not_live" ? "unknown" : initial);
-  const latestDoc = useRef(doc);
+  const latest = useRef<SyncSnapshot>({ doc, assets });
   const [opened] = useState(() => JSON.stringify(doc));
   const asked = useRef<string | null>(null);
   const failed = useRef(false);
@@ -120,35 +147,30 @@ export function useDraftSync({ id, save, doc, live, assets, initial }: Options):
   }, [check]);
 
   useEffect(() => {
-    latestDoc.current = doc;
-  }, [doc]);
+    latest.current = { doc, assets };
+  }, [doc, assets]);
   useEffect(() => (live ? undefined : cancel()), [live, cancel]);
   useEffect(() => cancel, [cancel]);
-  useEffect(() => {
-    const again = () => failed.current && live && check();
-    window.addEventListener("online", again);
-    return () => window.removeEventListener("online", again);
-  }, [live, check]);
-  const claim = useCallback(
-    (json: string) => {
-      if (json === (asked.current ?? opened)) return false;
-      asked.current = json;
-      return true;
-    },
-    [opened],
-  );
+  useRetryOnline(failed, live, check);
+  const claim = useClaim(asked, opened);
   useSaveTrigger({ save, doc, live, claim, check });
   useAssetTrigger(assets, live, check);
 
   const afterPublish = useCallback(
-    (flushed: ProfileDocument) => {
+    (flushed: SyncSnapshot) => {
       cancel();
-      asked.current = JSON.stringify(flushed);
-      if (latestDoc.current === flushed) setSync("in_sync");
-      else check();
+      asked.current = JSON.stringify(flushed.doc);
+      if (latest.current.doc === flushed.doc && latest.current.assets === flushed.assets) {
+        setSync("in_sync");
+      } else check();
     },
     [cancel, check],
   );
 
-  return { sync, recheck, currentDoc: () => latestDoc.current, afterPublish };
+  return {
+    sync,
+    recheck,
+    snapshot: () => latest.current,
+    afterPublish,
+  };
 }

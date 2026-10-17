@@ -114,7 +114,7 @@ function usePublishCall(
     setBusy(true);
     setQuestion(null);
     const saved = await session.flush();
-    const flushed = sync.currentDoc();
+    const flushed = sync.snapshot();
     if (saved !== null && !saved.ok) {
       setToast({ kind: "error", message: saved.message });
     } else {

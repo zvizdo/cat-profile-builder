@@ -474,6 +474,25 @@ describe("photo edits", () => {
     expect(draftSaves).toHaveLength(0);
   });
 
+  it("asks again when a photo was edited while the publish ran, never a false Published", async () => {
+    const user = userEvent.setup();
+    let finish: (result: PublishActionResult) => void = () => {};
+    actions.publish.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    media.setFocalPoint.mockResolvedValue({ ok: true, asset: moved });
+    onSync = hold;
+    renderBuilder(LIVE, "ahead", [CAT]);
+    await user.click(screen.getByRole("button", { name: "Republish" }));
+    await user.click(screen.getByRole("menuitem", { name: "Republish" }));
+    await waitFor(() => expect(actions.publish).toHaveBeenCalledTimes(1));
+    await moveFocal(user);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await act(async () => finish({ ok: true, url: URL, warnings: [] }));
+    expect(trigger("Published")).toBeNull();
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[1]!.answer(Response.json({ sync: "ahead" })));
+    expect(await screen.findByRole("button", { name: "Republish" })).toBeInTheDocument();
+  });
+
   it("goes back to Published when the focal point is changed back (US2.4)", async () => {
     const user = userEvent.setup();
     media.setFocalPoint.mockResolvedValueOnce({ ok: true, asset: moved });
