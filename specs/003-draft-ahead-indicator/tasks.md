@@ -459,7 +459,7 @@ after the list has painted, without slowing the list.
 - [ ] **T061** `[REVIEW]` Performance review
   - **Scope**: T055 and T058 numbers; the contract guard from T049; the concurrency cap of 6; no new work on the preview page or `generateMetadata` (T025, T036); SC-005.
 
-- [ ] **T062** Run the whole quickstart once more, end to end
+- [x] **T062** Run the whole quickstart once more, end to end
   - **Files**: none
   - **Do**: scenarios 1 to 23 of `quickstart.md` on the final build, 1440 px and 390 px, scenario 20 at 360 px. Include scenario 13 (offline) and scenario 14 (damage `published.json` under `DATA_DIR`, then put it back). Report any scenario that was skipped and why.
 
@@ -468,7 +468,7 @@ after the list has painted, without slowing the list.
   - **Do**: `pnpm typecheck`, `pnpm lint` (includes `pnpm check:spacing`), `pnpm format:check`, `pnpm test` (core at least 95 %, app at least 80 %, lines and branches), `pnpm build && pnpm test:e2e`. Confirm `git diff vitest.config.ts` shows no new exclusion. If `src/ui/builder/sync-client.ts` leaves a coverage gap, add its tests to the component tests that already exercise it; a separate unit file is a new file the plan does not list, so ask first.
   - **Verify**: every output pasted. Any red gate is fixed or reported, never waived.
 
-- [ ] **T064** Hygiene
+- [x] **T064** Hygiene
   - **Files**: `git status`, `specs/003-draft-ahead-indicator/checklists/requirements.md`
   - **Do**: confirm no file outside the plan's Project Structure changed except where this document names it (`Topbar.tsx` for T039 step 3; `rich-text.ts` for T019; `tests/fixtures/published-pre-feature.json` and its README row for T021; the two `pages.test.tsx` mocks for T025; `read-assets.ts` and its new test for T056 and T057); confirm the checklist file is byte-identical to what the maintainer left; confirm `CLAUDE.md` is untouched.
 
