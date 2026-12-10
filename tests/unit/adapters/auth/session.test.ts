@@ -17,13 +17,37 @@ const DAY = 86_400_000;
 const later = (ms: number) => new Date(ISSUED.getTime() + ms);
 
 describe("session token", () => {
-  it("round-trips { sub: shelter, iat, exp } with a 30-day expiry", async () => {
+  it("round-trips { sub: shelter, iat, exp, absExp } with a 30-day expiry", async () => {
     const token = await createSessionToken(SECRET, ISSUED);
+    const expectedExp = 1_789_041_600 + 30 * 86_400;
     expect(await verifySessionToken(token, SECRET, later(DAY))).toEqual({
       sub: "shelter",
       iat: 1_789_041_600,
-      exp: 1_789_041_600 + 30 * 86_400,
+      exp: expectedExp,
+      absExp: expectedExp,
     });
+  });
+
+  it("caps exp at absExp when renewing and rejects tokens once past absExp", async () => {
+    const origAbsExp = Math.floor(ISSUED.getTime() / 1000) + 30 * 86_400;
+    const renewed = await createSessionToken(SECRET, later(20 * DAY), origAbsExp);
+    expect(await verifySessionToken(renewed, SECRET, later(20 * DAY + 1000))).toEqual({
+      sub: "shelter",
+      iat: Math.floor(later(20 * DAY).getTime() / 1000),
+      exp: origAbsExp,
+      absExp: origAbsExp,
+    });
+    expect(await verifySessionToken(renewed, SECRET, later(30 * DAY + 1000))).toBeNull();
+
+    // Even if a token carries exp > absExp, verifySessionToken enforces absExp
+    const { SignJWT } = await import("jose");
+    const overextended = await new SignJWT({ absExp: origAbsExp })
+      .setProtectedHeader({ alg: "HS256" })
+      .setSubject("shelter")
+      .setIssuedAt(later(25 * DAY))
+      .setExpirationTime(later(55 * DAY))
+      .sign(new TextEncoder().encode(SECRET));
+    expect(await verifySessionToken(overextended, SECRET, later(30 * DAY + 1000))).toBeNull();
   });
 
   it("is null once expired, and still valid a second before", async () => {
@@ -76,6 +100,18 @@ describe("shouldRenew", () => {
     expect(shouldRenew(session, later(0))).toBe(false);
     expect(shouldRenew(session, later(DAY - 1000))).toBe(false);
   });
+
+  it("is false once now reaches or passes absExp", () => {
+    const capped: Session = {
+      sub: "shelter",
+      iat: ISSUED.getTime() / 1000,
+      exp: ISSUED.getTime() / 1000 + 30 * 86_400,
+      absExp: ISSUED.getTime() / 1000 + 5 * 86_400,
+    };
+    expect(shouldRenew(capped, later(2 * DAY))).toBe(true);
+    expect(shouldRenew(capped, later(5 * DAY))).toBe(false);
+    expect(shouldRenew(capped, later(6 * DAY))).toBe(false);
+  });
 });
 
 describe("session cookie", () => {
@@ -88,6 +124,12 @@ describe("session cookie", () => {
       path: "/",
       expires: later(30 * DAY),
     });
+  });
+
+  it("caps cookie expires at maxExpires when earlier than 30 days from now", () => {
+    const cap = later(10 * DAY);
+    expect(sessionCookieOptions(ISSUED, true, cap).expires).toEqual(cap);
+    expect(sessionCookieOptions(ISSUED, true, later(60 * DAY)).expires).toEqual(later(30 * DAY));
   });
 
   it("can drop Secure only for a plain-http localhost base URL", () => {

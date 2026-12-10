@@ -103,9 +103,9 @@ variable "model_describer" {
 }
 
 variable "public_access" {
-  description = "Grant `allUsers` read on the public bucket (the service's own public access is unconditional — cloud-run.tf, `invoker_iam_disabled`). The design needs the bucket readable by anyone (ADR-015, published pages); an org policy (`iam.allowedPolicyMemberDomains`) can forbid the `allUsers` grant, in which case set false until the project gets an exception."
+  description = "Grant `allUsers` read on the public bucket (default: false; the app proxies derived media through `/media/...` using the runtime service account, so the bucket does not need direct public access). Set true only if serving objects directly from GCS and permitted by org policy."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "signer_developers" {

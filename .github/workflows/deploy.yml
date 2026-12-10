@@ -22,6 +22,9 @@ name: deploy
 on:
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 # One deploy at a time: two applies against the same state would collide.
 concurrency:
   group: deploy
@@ -46,14 +49,14 @@ jobs:
       TF_VAR_session_secret: ${{ secrets.SESSION_SECRET }}
       TF_VAR_shelter_password_hmac: ${{ secrets.SHELTER_PASSWORD_HMAC }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: google-github-actions/auth@v2
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: "1.14.5"
           terraform_wrapper: false

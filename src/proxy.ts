@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   SESSION_COOKIE,
+  absoluteExpiryOf,
   cookieSecure,
   createSessionToken,
   sessionCookieOptions,
@@ -12,8 +13,9 @@ import { InternalError } from "@/core/errors";
 // The request-level guard (ADR-011): Next's request hook, formerly `middleware.ts`, which
 // must sit beside `app/`. It runs before every builder page and every helper or profile
 // API request, verifies the session cookie, and re-issues it once it is more than a day
-// old. Server Actions re-check the session themselves (`withSession`), because an action
-// is a POST this matcher can miss. Public routes are simply not listed here.
+// old (without ever extending past the session's absolute `absExp`). Server Actions
+// re-check the session themselves (`withSession`), because an action is a POST this
+// matcher can miss. Public routes are simply not listed here.
 //
 // The dev upload route (`/api/dev-upload`, `STORE=fs` only) is deliberately not listed:
 // Next buffers the body of every request the proxy covers, in memory and cut off at 10 MB
@@ -58,8 +60,9 @@ function denied(request: NextRequest): NextResponse {
 
 /**
  * Lets `request` through when its `cpb_session` cookie verifies, renewing the cookie on the
- * way out when it is more than a day old. Otherwise a page request is redirected to
- * `/sign-in?next=<path>` and an API request gets `401` with the one error shape.
+ * way out when it is more than a day old while preserving its original `absExp` ceiling.
+ * Otherwise a page request is redirected to `/sign-in?next=<path>` and an API request gets
+ * `401` with the one error shape.
  */
 export async function guard(request: NextRequest, deps: GuardDeps): Promise<NextResponse> {
   const cookie = request.cookies.get(SESSION_COOKIE);
@@ -70,8 +73,13 @@ export async function guard(request: NextRequest, deps: GuardDeps): Promise<Next
 
   const response = NextResponse.next();
   if (shouldRenew(session, now)) {
-    const token = await createSessionToken(deps.secret, now);
-    response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(now, deps.secure));
+    const absExp = absoluteExpiryOf(session);
+    const token = await createSessionToken(deps.secret, now, absExp);
+    response.cookies.set(
+      SESSION_COOKIE,
+      token,
+      sessionCookieOptions(now, deps.secure, new Date(absExp * 1000)),
+    );
   }
   return response;
 }

@@ -26,6 +26,7 @@ locals {
     "iam.googleapis.com",
     # V4 URL signing without a key file goes through IAM Credentials `signBlob`.
     "iamcredentials.googleapis.com",
+    "secretmanager.googleapis.com",
   ]
 }
 

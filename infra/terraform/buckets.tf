@@ -52,6 +52,7 @@ resource "google_storage_bucket" "public" {
   name                        = each.value
   location                    = var.region
   uniform_bucket_level_access = true
+  public_access_prevention    = var.public_access ? "inherited" : "enforced"
   force_destroy               = false
 
   cors {
