@@ -1,7 +1,7 @@
 # CATalyst: send button and personalised questions — real-model check
 
 Date: 2026-09-22 · Model: Vertex AI (`gemini-3.8-flash` drafting, `gemini-2.5-flash-lite`
-describer), project `as-dev-anze`, location `global` · Spec:
+describer), project `YOUR_GCP_PROJECT_ID`, location `global` · Spec:
 `docs/superpowers/specs/2026-09-22-catalyst-send-and-questions-design.md` (Parts 2 and 3)
 
 **Waiver — Spec Kit workflow.** This change used a Superpowers spec
@@ -14,7 +14,7 @@ definition of done; completion is instead the gates in Step 1 plus the real-mode
 
 ## How it was run
 
-`STORE=fs MODEL=vertex GOOGLE_CLOUD_PROJECT=as-dev-anze VERTEX_LOCATION=global
+`STORE=fs MODEL=vertex GOOGLE_CLOUD_PROJECT=YOUR_GCP_PROJECT_ID VERTEX_LOCATION=global
 DATA_DIR=.data-modelcheck SHELTER_USERNAME=volunteer SHELTER_PASSWORD_HMAC=<e2e fixture>
 SESSION_SECRET=e2e-session-secret-not-a-secret PUBLIC_BASE_URL=http://localhost:3000 pnpm dev`,
 driven in Chromium through the Playwright MCP tools at 1440×900 (case 6 at 390×844). The

@@ -4,23 +4,26 @@ import { z } from "zod";
 import type { Clock } from "@/core/ports";
 
 // The signed-in state (ADR-011, data-model.md → Session token): an HS256 JWT in an httpOnly
-// cookie, thirty days long, re-issued once it is more than a day old. Nothing user-specific
-// exists — one account — so the payload is `{ sub: "shelter", iat, exp }` and nothing else.
-// The request guard (`src/proxy.ts`) and every Server Action verify through this module.
+// cookie, thirty days long, re-issued once it is more than a day old — but never extended
+// past its absolute expiration (`absExp`, 30 days from initial sign-in) so a stolen cookie
+// cannot be renewed indefinitely. The request guard (`src/proxy.ts`) and every Server Action
+// verify through this module.
 
 /** The name of the session cookie. */
 export const SESSION_COOKIE = "cpb_session";
 
-/** How long a session lasts from the moment it is issued or renewed. */
+/** How long a session lasts from initial sign-in (and maximum lifetime across renewals). */
 export const SESSION_DAYS = 30;
 
-const DAY_MS = 86_400_000;
+const DAY_SECONDS = 86_400;
+const DAY_MS = DAY_SECONDS * 1000;
 const SUBJECT = "shelter";
 
 const SessionSchema = z.object({
   sub: z.literal(SUBJECT),
   iat: z.number().int(),
   exp: z.number().int(),
+  absExp: z.number().int().optional(),
 });
 
 /** The signed-in shelter session: the JWT claims, seconds since the epoch. */
@@ -53,22 +56,41 @@ function key(secret: string): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
-/** A fresh session token issued at `now` and good for {@link SESSION_DAYS}. */
-export async function createSessionToken(secret: string, now: Date): Promise<string> {
+/**
+ * The absolute expiry (seconds since epoch) that a session may never be renewed past.
+ * Legacy tokens minted without `absExp` fall back to `iat + SESSION_DAYS`.
+ */
+export function absoluteExpiryOf(session: Session): number {
+  return session.absExp ?? session.iat + SESSION_DAYS * DAY_SECONDS;
+}
+
+/**
+ * A fresh or renewed session token issued at `now`. When renewing an existing session,
+ * pass its original `absExp` so the new token's `exp` and `absExp` never exceed the
+ * original 30-day absolute lifetime.
+ */
+export async function createSessionToken(
+  secret: string,
+  now: Date,
+  absExp?: number,
+): Promise<string> {
   const iat = Math.floor(now.getTime() / 1000);
-  return new SignJWT({})
+  const slidingExp = iat + SESSION_DAYS * DAY_SECONDS;
+  const effectiveAbsExp = absExp ?? slidingExp;
+  const exp = Math.min(slidingExp, effectiveAbsExp);
+  return new SignJWT({ absExp: effectiveAbsExp })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(SUBJECT)
     .setIssuedAt(iat)
-    .setExpirationTime(iat + SESSION_DAYS * 86_400)
+    .setExpirationTime(exp)
     .sign(key(secret));
 }
 
 /**
  * The session a token proves, or `null`. Never throws for a bad token: a wrong signature,
- * an expired or malformed token and a foreign subject all mean the same thing to a caller —
- * nobody is signed in — so they all answer `null`. Anything that is not a jose failure
- * (a bug, not a bad token) still propagates.
+ * an expired or malformed token, a token past its `absExp`, and a foreign subject all mean
+ * the same thing to a caller — nobody is signed in — so they all answer `null`. Anything
+ * that is not a jose failure (a bug, not a bad token) still propagates.
  */
 export async function verifySessionToken(
   token: string,
@@ -82,30 +104,46 @@ export async function verifySessionToken(
       currentDate: now,
     });
     const parsed = SessionSchema.safeParse(payload);
-    return parsed.success ? parsed.data : null;
+    if (!parsed.success) return null;
+    const nowSec = Math.floor(now.getTime() / 1000);
+    if (parsed.data.absExp !== undefined && nowSec >= parsed.data.absExp) return null;
+    return parsed.data;
   } catch (error) {
     if (error instanceof joseErrors.JOSEError) return null;
     throw error;
   }
 }
 
-/** Whether a session is old enough to re-issue on this request: more than a day (ADR-011). */
+/**
+ * Whether a session is old enough to re-issue on this request (more than a day, ADR-011)
+ * and still before its absolute expiration (`absExp`).
+ */
 export function shouldRenew(session: Session, now: Date): boolean {
+  const nowSec = Math.floor(now.getTime() / 1000);
+  if (nowSec >= absoluteExpiryOf(session)) return false;
   return now.getTime() - session.iat * 1000 > DAY_MS;
 }
 
 /**
- * The cookie attributes for a session issued at `now`. `secure` is a parameter because a
- * `Secure` cookie is dropped by browsers on plain `http://localhost` (see
- * {@link cookieSecure}); everything else is fixed by ADR-011.
+ * The cookie attributes for a session issued at `now`, optionally capped at `maxExpires`
+ * (the session's absolute expiration). `secure` is a parameter because a `Secure` cookie is
+ * dropped by browsers on plain `http://localhost` (see {@link cookieSecure}); everything
+ * else is fixed by ADR-011.
  */
-export function sessionCookieOptions(now: Date, secure: boolean): SessionCookieOptions {
+export function sessionCookieOptions(
+  now: Date,
+  secure: boolean,
+  maxExpires?: Date,
+): SessionCookieOptions {
+  const sliding = new Date(now.getTime() + SESSION_DAYS * DAY_MS);
+  const expires =
+    maxExpires !== undefined && maxExpires.getTime() < sliding.getTime() ? maxExpires : sliding;
   return {
     httpOnly: true,
     secure,
     sameSite: "lax",
     path: "/",
-    expires: new Date(now.getTime() + SESSION_DAYS * DAY_MS),
+    expires,
   };
 }
 

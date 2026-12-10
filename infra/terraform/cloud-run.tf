@@ -93,18 +93,33 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "PUBLIC_BASE_URL"
         value = local.public_base_url
       }
-      # The two credentials are plain values on the revision (decision 2026-09-12, ADR-014
-      # amendment): Terraform variables from `secrets.auto.tfvars`, no Secret Manager.
-      # Anyone who can read the service's spec can read them; that is accepted for one
-      # shelter's shared password.
+      # Credentials are mounted from Google Cloud Secret Manager (secrets.tf) rather than
+      # stored as plaintext environment variables on the Cloud Run revision spec.
       env {
-        name  = "SESSION_SECRET"
-        value = var.session_secret
+        name = "SESSION_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.session_secret.secret_id
+            version = "latest"
+          }
+        }
       }
       env {
-        name  = "SHELTER_PASSWORD_HMAC"
-        value = var.shelter_password_hmac
+        name = "SHELTER_PASSWORD_HMAC"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.shelter_password_hmac.secret_id
+            version = "latest"
+          }
+        }
       }
     }
   }
+
+  depends_on = [
+    google_secret_manager_secret_version.session_secret,
+    google_secret_manager_secret_version.shelter_password_hmac,
+    google_secret_manager_secret_iam_member.session_secret_accessor,
+    google_secret_manager_secret_iam_member.shelter_password_hmac_accessor,
+  ]
 }

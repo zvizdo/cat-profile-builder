@@ -66,8 +66,10 @@ describe("guard: with a session", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
-  it("re-issues the cookie once the session is more than a day old", async () => {
-    const token = await createSessionToken(SECRET, ago(DAY + 1000));
+  it("re-issues the cookie once the session is more than a day old, preserving absExp", async () => {
+    const issuedAt = ago(DAY + 1000);
+    const expectedAbsExp = Math.floor(issuedAt.getTime() / 1000) + 30 * 86_400;
+    const token = await createSessionToken(SECRET, issuedAt);
     const response = await guard(request("/builder", token), deps);
     expect(response.status).toBe(200);
     const renewed = response.cookies.get(SESSION_COOKIE);
@@ -76,12 +78,44 @@ describe("guard: with a session", () => {
       secure: true,
       sameSite: "lax",
       path: "/",
-      expires: new Date(NOW.getTime() + 30 * DAY),
+      expires: new Date(expectedAbsExp * 1000),
     });
     expect(renewed?.value).not.toBe(token);
     expect(await verifySessionToken(renewed?.value ?? "", SECRET, NOW)).toMatchObject({
       iat: NOW.getTime() / 1000,
+      exp: expectedAbsExp,
+      absExp: expectedAbsExp,
     });
+  });
+
+  it("never extends a session past its original 30-day absExp across repeated renewals", async () => {
+    const t0 = new Date("2026-09-01T00:00:00.000Z");
+    const absExp = Math.floor(t0.getTime() / 1000) + 30 * 86_400;
+    const initial = await createSessionToken(SECRET, t0);
+
+    // Day 15: renewed, but exp/absExp remain pinned to t0 + 30d
+    const day15 = new Date(t0.getTime() + 15 * DAY);
+    const res15 = await guard(request("/builder", initial), { ...deps, now: () => day15 });
+    expect(res15.status).toBe(200);
+    const token15 = res15.cookies.get(SESSION_COOKIE)?.value ?? "";
+    expect(await verifySessionToken(token15, SECRET, day15)).toMatchObject({
+      iat: day15.getTime() / 1000,
+      exp: absExp,
+      absExp,
+    });
+
+    // Day 29: renewed again, still pinned to t0 + 30d
+    const day29 = new Date(t0.getTime() + 29 * DAY);
+    const res29 = await guard(request("/builder", token15), { ...deps, now: () => day29 });
+    expect(res29.status).toBe(200);
+    const token29 = res29.cookies.get(SESSION_COOKIE)?.value ?? "";
+    expect(res29.cookies.get(SESSION_COOKIE)?.expires).toEqual(new Date(absExp * 1000));
+
+    // Day 30 + 1s: rejected despite recent renewal on day 29
+    const day30Plus = new Date(t0.getTime() + 30 * DAY + 1000);
+    const resExpired = await guard(request("/builder", token29), { ...deps, now: () => day30Plus });
+    expect(resExpired.status).toBe(307);
+    expect(resExpired.headers.get("location")).toBe("http://localhost:3000/sign-in?next=/builder");
   });
 
   it("drops Secure from the renewed cookie only when told to", async () => {

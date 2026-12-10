@@ -33,7 +33,14 @@ export interface FfmpegOptions {
   tmpDir?: string;
   /** Receives one `warn` line per tool failure (with stderr) and per poster-only failure. */
   logger?: Logger;
+  /** Timeout in ms for ffprobe calls (default: 30s). */
+  probeTimeoutMs?: number;
+  /** Timeout in ms for ffmpeg transcode/poster calls (default: 300s). */
+  transcodeTimeoutMs?: number;
 }
+
+const DEFAULT_PROBE_TIMEOUT_MS = 30_000;
+const DEFAULT_TRANSCODE_TIMEOUT_MS = 300_000;
 
 /** The one sentence for a file ffprobe cannot read as a video. */
 const CANNOT_READ = "We can't read that file.";
@@ -142,9 +149,10 @@ async function exec(
   bin: string,
   args: string[],
   logger: Logger | undefined,
+  timeout: number,
 ): Promise<{ stdout: string }> {
   try {
-    return await run(bin, args, { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+    return await run(bin, args, { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, timeout });
   } catch (error) {
     const failure = ExecFailureSchema.safeParse(error).data ?? {};
     const stderr = (failure.stderr ?? "").slice(-STDERR_TAIL);
@@ -162,12 +170,16 @@ class FfmpegVideoProcessor implements VideoProcessor {
   private readonly ffprobe: string;
   private readonly tmpDir: string;
   private readonly logger: Logger | undefined;
+  private readonly probeTimeoutMs: number;
+  private readonly transcodeTimeoutMs: number;
 
   constructor(options: FfmpegOptions) {
     this.ffmpeg = options.ffmpegPath ?? "ffmpeg";
     this.ffprobe = options.ffprobePath ?? "ffprobe";
     this.tmpDir = options.tmpDir ?? tmpdir();
     this.logger = options.logger;
+    this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+    this.transcodeTimeoutMs = options.transcodeTimeoutMs ?? DEFAULT_TRANSCODE_TIMEOUT_MS;
   }
 
   async probe(input: VideoInput): Promise<ProbeResult> {
@@ -184,8 +196,22 @@ class FfmpegVideoProcessor implements VideoProcessor {
       try {
         await exec(
           this.ffmpeg,
-          ["-y", "-hide_banner", "-v", "error", ...trimArgs, "-i", path, ...ENCODE, web],
+          [
+            "-y",
+            "-hide_banner",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            ...trimArgs,
+            "-i",
+            path,
+            ...ENCODE,
+            web,
+          ],
           this.logger,
+          this.transcodeTimeoutMs,
         );
       } catch (error) {
         if (error instanceof ToolExitError) {
@@ -234,8 +260,19 @@ class FfmpegVideoProcessor implements VideoProcessor {
     try {
       probed = await exec(
         this.ffprobe,
-        ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", path],
+        [
+          "-v",
+          "error",
+          "-protocol_whitelist",
+          "file",
+          "-print_format",
+          "json",
+          "-show_streams",
+          "-show_format",
+          path,
+        ],
         this.logger,
+        this.probeTimeoutMs,
       );
     } catch (error) {
       if (error instanceof ToolExitError) throw new UnsupportedError(CANNOT_READ, { cause: error });
@@ -256,8 +293,23 @@ class FfmpegVideoProcessor implements VideoProcessor {
     try {
       await exec(
         this.ffmpeg,
-        ["-y", "-hide_banner", "-v", "error", "-ss", seconds(at), "-i", path, ...POSTER, out],
+        [
+          "-y",
+          "-hide_banner",
+          "-nostdin",
+          "-v",
+          "error",
+          "-protocol_whitelist",
+          "file",
+          "-ss",
+          seconds(at),
+          "-i",
+          path,
+          ...POSTER,
+          out,
+        ],
         this.logger,
+        this.transcodeTimeoutMs,
       );
       return new Uint8Array(await readFile(out));
     } catch (error) {

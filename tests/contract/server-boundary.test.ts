@@ -29,7 +29,8 @@ import {
   type SessionCookieOptions,
 } from "@/adapters/auth/session";
 import { loadConfig } from "@/adapters/config";
-import { signInWith, signOutWith } from "@/app/actions/_lib/auth";
+import { RATE_LIMITED_MESSAGE, signInWith, signOutWith } from "@/app/actions/_lib/auth";
+import { createSignInRateLimiter } from "@/core/auth/rate-limit";
 import { SIGN_IN_MESSAGE, withSession } from "@/app/actions/_lib/guard";
 import { signIn, signOut } from "@/app/actions/auth";
 import { chat, type ChatDeps } from "@/app/api/_lib/chat";
@@ -205,6 +206,36 @@ describe("signIn", () => {
     const result = await signIn(null, form("volunteer", "catsarecool"));
     expect(result).toMatchObject({ error: { code: "internal", message: INTERNAL_MESSAGE } });
     vi.unstubAllEnvs();
+  });
+
+  it("locks out after repeated failures and recovers once the lockout window elapses", async () => {
+    const rateLimiter = createSignInRateLimiter();
+    let currentTime = NOW.getTime();
+    const deps = {
+      config: loadConfig(ENV),
+      clock: { now: () => new Date(currentTime) },
+      logger: memoryLogger(),
+    };
+    const opts = { rateLimiter, getClientKey: async () => "203.0.113.10" };
+
+    for (let i = 0; i < 5; i++) {
+      const failed = await signInWith(deps, form("volunteer", "wrong"), cookieJar().get, opts);
+      expect(failed).toMatchObject({ error: { code: "unauthorized" } });
+    }
+
+    // 6th attempt — even with valid credentials — is refused during the lockout
+    const blocked = await signInWith(deps, form("volunteer", "catsarecool"), cookieJar().get, opts);
+    expect(blocked).toEqual({
+      ok: false,
+      username: "volunteer",
+      error: { code: "refused", message: RATE_LIMITED_MESSAGE },
+    });
+
+    // Once the 30s lockout expires, valid credentials succeed
+    currentTime += 31_000;
+    await expect(
+      signInWith(deps, form("volunteer", "catsarecool"), cookieJar().get, opts),
+    ).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_REDIRECT;/) });
   });
 });
 

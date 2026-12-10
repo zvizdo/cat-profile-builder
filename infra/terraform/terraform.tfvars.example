@@ -101,11 +101,10 @@ shelter_username = "<username>"
 # What it does: grants `allUsers` read on the public bucket. The service's own public
 # access does not depend on this (cloud-run.tf, `invoker_iam_disabled` is unconditional).
 # Allowed values: true or false.
-# Default: true.
-# When to change: set to false only when an organization policy
-# (`iam.allowedPolicyMemberDomains`) rejects `allUsers` and no project-level exception
-# exists yet (README, "Public access"). The stack applies cleanly either way.
-# public_access = true
+# Default: false (the app proxies derived media through `/media/...`).
+# When to change: set to true only if you intentionally want direct `allUsers` reads from
+# the bucket and your organization policy permits it.
+# public_access = false
 
 # What it does: IAM members ("user:…") allowed to impersonate the runtime service account,
 # so they can run the @gcs contract suite with its identity against a hand-created scratch
